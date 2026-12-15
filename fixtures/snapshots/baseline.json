@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "tool": "tooldrift",
+  "capturedAt": "2026-12-15T05:54:25.234Z",
+  "command": "node fixtures/clean-server/server.mjs",
+  "server": {
+    "name": "demo-server",
+    "version": "1.0.0"
+  },
+  "instructions": "Demo server. Use these tools to inspect a workspace.",
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Report the status of the workspace index.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "verbose": {
+            "description": "Include per-file detail.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List the files in a directory.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "directory": {
+            "description": "Directory to list.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "directory"
+        ],
+        "type": "object"
+      },
+      "name": "list_files"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a text file and return its contents.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Path of the file to read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "read_file"
+    }
+  ],
+  "surfaceHash": "1936b4c4ac4a8d8942e9effd055df4ac743afc2cfe79f3d4959aa011ecc98687",
+  "contentHash": "eac913d7e072daa056581ed88e6a68867fee37ca1b71d65201412ba3e43f6687"
+}

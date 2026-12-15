@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      # The demo must fail on the poisoned fixture; assert that it does.
+      - name: demo flags the poisoned server
+        run: |
+          if node bin/tooldrift.js check --baseline fixtures/snapshots/baseline.json -- node fixtures/poisoned-server/server.mjs > /tmp/report.txt; then
+            echo "expected exit 1 against the poisoned fixture" >&2
+            exit 1
+          fi
+          grep -q "UNSAFE DRIFT" /tmp/report.txt
+      - name: demo passes the clean server
+        run: node bin/tooldrift.js check --baseline fixtures/snapshots/baseline.json -- node fixtures/clean-server/server.mjs
