@@ -30,5 +30,13 @@
     "tool-use"
   ],
   "license": "MIT",
-  "author": "Faisal Fayaz"
+  "author": "Faisal Fayaz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Faisal-Fayaz/tooldrift.git"
+  },
+  "homepage": "https://github.com/Faisal-Fayaz/tooldrift#readme",
+  "bugs": {
+    "url": "https://github.com/Faisal-Fayaz/tooldrift/issues"
+  }
 }
