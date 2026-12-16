@@ -110,6 +110,10 @@ tooldrift policy --baseline baseline.json --current nightly.json --out .firewall
 | `check-config` | Capture + diff **every** server in an agent MCP config (one report each) |
 | `snapshot-config` | (Re)write baselines for every server in an agent MCP config |
 | `history` | Show the drift journal (every recorded check, oldest first) |
+| `watch` | Poll configured servers; alert (desktop/webhook) when one drifts unsafe |
+| `keygen` / `sign` / `verify` | Ed25519 signing for baselines (`--require-signature` enforces in CI) |
+| `doctor` | Diagnose Node, discovered configs, baselines, journal, signing keys |
+| `completions` | Print bash/zsh/fish completion scripts |
 
 ### Options
 
@@ -197,6 +201,45 @@ audit trail back:
 tooldrift history                                  # .tooldrift/journal.jsonl
 tooldrift history --journal .tooldrift/journal.jsonl --format json --limit 20
 ```
+
+## Watch mode & auto-discovery
+
+`check-config` / `snapshot-config` / `watch` don't need a config path:
+without `--from-config` they **discover** agent configs (Claude Code —
+including per-project nested servers — Claude Desktop, Cursor, VS Code,
+OpenCode) and merge their servers.
+
+```bash
+tooldrift watch --interval 300                 # poll; alert on transitions only
+tooldrift watch --interval 60 --webhook https://hooks.example.com/drift
+tooldrift watch --once                         # single poll, check-config exit codes
+```
+
+Watch journals every poll, never alerts on the first poll (it establishes
+state), and alerts — desktop notification plus optional webhook POST with
+the JSON findings — only when a server's status *worsens*
+(clean → drift → unsafe-drift). Ctrl-C stops cleanly with a tick/alert summary.
+
+## Signing baselines
+
+For teams: prove a baseline in git is the one a human approved.
+
+```bash
+tooldrift keygen --out-dir .tooldrift/keys     # private key: keep offline, mode 600
+tooldrift sign --baseline .tooldrift/ci.json --key .tooldrift/keys/tooldrift.key
+# CI: fail closed unless the baseline verifies against the committed public key
+tooldrift check --baseline .tooldrift/ci.json --public-key .tooldrift/keys/tooldrift.pub --require-signature -- ...
+```
+
+`accept --sign-key`, `snapshot-config --sign-key`, and
+`check-config --sign-key` sign as they write. Signatures are Ed25519 over the
+canonical snapshot; tampering invalidates them.
+
+## Dashboard
+
+A public drift dashboard (GitHub Pages, generated weekly from the corpus)
+shows each watched server's baseline and latest verdict:
+see `scripts/dashboard.mjs` + `.github/workflows/pages.yml`.
 
 ## Suppressions
 
@@ -369,10 +412,12 @@ src/classify.js      added-text patterns (model-directed, concealment, exfiltrat
 src/config.js        .tooldriftrc.json suppressions
 src/integrations.js  canary import, toolwall policy generation
 src/report.js        text / JSON / Markdown / SARIF renderers
-src/agent-config.js  Claude/Cursor/VS Code/OpenCode config parsing
+src/agent-config.js  Claude/Cursor/VS Code/OpenCode config parsing + auto-discovery
 src/journal.js       append-only JSONL drift journal + history rendering
+src/signing.js       Ed25519 baseline signing/verification
+src/completions.js   bash/zsh/fish completion generation
 fixtures/            clean + poisoned stdio servers, HTTP/SSE server, baseline snapshot
-corpus/              real-world server baselines + scripts/corpus.mjs runner
+corpus/              real-world server baselines + scripts/corpus.mjs runner + dashboard.mjs
 docs/publishing.md   npm trusted-publishing setup
 .github/workflows/   ci, weekly corpus watch, OIDC npm publish
 test/                snapshot, diff, config, integrations, remote, commands, corpus suites
@@ -385,8 +430,7 @@ long-lived token). One-time setup lives in [docs/publishing.md](docs/publishing.
 
 ## Roadmap
 
-- `--watch` mode: poll configured servers locally, notify on first unsafe drift
-- Signed baselines / approval provenance beyond the `approval` stamp
+- Baseline transparency log (append-only signed history of approvals)
 
 ## License
 

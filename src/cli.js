@@ -10,7 +10,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { loadAgentConfigFile } from './agent-config.js';
+import { discoverAgentConfigs, loadAgentConfigFile, mergeDiscoveredConfigs } from './agent-config.js';
 import { SEVERITY_RANK, severityRank } from './classify.js';
 import { applySuppressions, loadConfigForDiff } from './config.js';
 import { diffSnapshots } from './diff.js';
@@ -25,6 +25,15 @@ import {
 } from './journal.js';
 import { captureSnapshotRemote } from './remote-client.js';
 import { render, renderSarifMulti } from './report.js';
+import {
+  generateSigningKeys,
+  loadSignatureFile,
+  readPrivateKey,
+  readPublicKey,
+  saveSignatureFile,
+  signSnapshot,
+  verifySnapshotSignature,
+} from './signing.js';
 import { loadSnapshotFile, normalizeSnapshot, saveSnapshot } from './snapshot.js';
 
 const FORMATS = ['text', 'json', 'markdown', 'sarif'];
@@ -57,6 +66,15 @@ Usage:
       (Re)write baselines for every server in an agent MCP config.
   tooldrift history [--journal <path>]
       Show the drift journal: every recorded check, oldest first.
+  tooldrift keygen [--out-dir <dir>] / sign / verify
+      Ed25519-sign baselines; verify them in CI with --require-signature.
+  tooldrift doctor
+      Diagnose Node, discovered configs, baselines, journal, and keys.
+  tooldrift completions <bash|zsh|fish>
+      Print a shell completion script.
+  tooldrift watch [--from-config <path>] [--interval <seconds>] [--once]
+      Poll configured servers; alert when one drifts unsafe. (--discover works
+      on check-config/snapshot-config/watch too: find agent configs for you.)
 
 Options (diff/check):
   --format <text|json|markdown|sarif>  Report format (default: text)
@@ -193,6 +211,31 @@ Options:
   --timeout <ms>         Per-server handshake timeout (default: 20000)
   --env KEY=VALUE        Extra env for stdio servers (repeatable)
 `,
+  watch: `tooldrift watch — poll agent-config servers and alert on drift transitions
+
+Usage:
+  tooldrift watch [--from-config <path> | --discover] [--baselines <dir>] [options]
+
+Polls every server like check-config on an interval, journals every poll,
+and alerts (desktop notification + optional webhook) only when a server's
+status *worsens* (clean -> drift -> unsafe-drift). The first poll sets the
+baseline state without alerting. Ctrl-C stops cleanly.
+
+Options:
+  --interval <seconds>   Poll interval (default: 300)
+  --once                 Single poll, exit like check-config (CI/testing)
+  --webhook <url>        POST a JSON alert to this URL on transitions
+  --no-notify            Disable desktop notifications
+  --from-config <path>   Agent config (default: auto-discovered)
+  --discover             Discover agent configs on this machine
+  --baselines <dir>      Baseline directory (default: .tooldrift)
+  --require-baseline     Missing baseline = failure
+  --config <file>        Suppressions config (.tooldriftrc.json auto-discovered)
+  --journal <path>       Journal path (default: <baselines>/journal.jsonl)
+  --no-journal           Disable journaling
+  --timeout <ms>         Per-server handshake timeout (default: 20000)
+  --env KEY=VALUE        Extra env for stdio servers (repeatable)
+`,
   history: `tooldrift history — show the drift journal
 
 Usage:
@@ -202,6 +245,43 @@ Options:
   --journal <path>       (default: .tooldrift/journal.jsonl)
   --format <text|json>   (default: text)
   --limit <n>            Show only the last n entries
+`,
+  keygen: `tooldrift keygen — create an Ed25519 signing keypair for baselines
+
+Usage:
+  tooldrift keygen [--out-dir <dir>] [--force]
+
+Writes tooldrift.key (private, mode 600 — keep offline) and tooldrift.pub
+(public — share freely, commit it). Refuses to overwrite without --force.
+`,
+  sign: `tooldrift sign — sign a baseline snapshot
+
+Usage:
+  tooldrift sign --baseline <snapshot.json> --key <private-key.pem> [--out <sigfile>]
+
+Writes <baseline>.sig next to the snapshot by default. Also available as
+--sign-key on accept/snapshot-config/check-config.
+`,
+  verify: `tooldrift verify — verify a baseline's signature
+
+Usage:
+  tooldrift verify --baseline <snapshot.json> --public-key <public-key.pem> [--sig <sigfile>]
+
+Exit 0 = valid, 1 = invalid, 2 = error. diff/check accept the same
+--public-key plus --require-signature to enforce signing in CI.
+`,
+  doctor: `tooldrift doctor — diagnose configs, baselines, journal, and keys
+
+Usage:
+  tooldrift doctor [--baselines <dir>] [--from-config <path>]
+
+Checks: Node version, auto-discovered agent configs (+ server counts),
+baseline directory validity, journal readability, signing keys.
+`,
+  completions: `tooldrift completions — print a shell completion script
+
+Usage:
+  tooldrift completions <bash|zsh|fish>
 `,
   render: `tooldrift render — re-render a JSON diff in another format
 
@@ -280,6 +360,36 @@ async function captureFromSource({ serverCmd, url, headers, transport, timeoutMs
 async function withSuppressions(diff, configPath) {
   const config = await loadConfigForDiff(configPath);
   return { diff: applySuppressions(diff, config), config };
+}
+
+async function assertBaselineSignature(baselinePath, snapshot, { publicKeyPath, requireSignature }) {
+  if (!publicKeyPath && !requireSignature) return;
+  const sigPath = `${baselinePath}.sig`;
+  let sigObj = null;
+  try {
+    sigObj = await loadSignatureFile(sigPath);
+  } catch {
+    sigObj = null;
+  }
+  if (!sigObj) {
+    if (requireSignature) {
+      throw new Error(
+        `baseline ${baselinePath} is not signed (missing ${sigPath}). ` +
+          'Sign it with `tooldrift sign`, or drop --require-signature.',
+      );
+    }
+    console.error(`tooldrift: warning: ${baselinePath} has no signature file to verify against --public-key`);
+    return;
+  }
+  if (!publicKeyPath) {
+    throw new Error(`baseline ${baselinePath} is signed but no --public-key was given to verify it`);
+  }
+  const publicKeyPem = await readPublicKey(publicKeyPath);
+  const result = verifySnapshotSignature(snapshot, sigObj, publicKeyPem);
+  if (!result.ok) {
+    throw new Error(`baseline signature verification FAILED for ${baselinePath}: ${result.reason}`);
+  }
+  console.error(`tooldrift: verified signature on ${baselinePath} (fingerprint ${String(sigObj.fingerprint).slice(0, 16)}…)`);
 }
 
 async function snapshotCommand(args) {
@@ -367,6 +477,8 @@ async function diffCommand(args) {
   let failOn = null;
   let out = null;
   let configPath = null;
+  let publicKeyPath = null;
+  let requireSignature = false;
   const positional = [];
 
   for (let i = 0; i < args.length; i++) {
@@ -392,6 +504,11 @@ async function diffCommand(args) {
     } else if (arg === '--config') {
       configPath = takeValue(args, i, arg);
       i++;
+    } else if (arg === '--public-key') {
+      publicKeyPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--require-signature') {
+      requireSignature = true;
     } else if (arg.startsWith('--')) {
       throw new Error(`unknown flag ${arg}`);
     } else {
@@ -406,6 +523,7 @@ async function diffCommand(args) {
   }
 
   const before = await loadSnapshotFile(baseline);
+  await assertBaselineSignature(baseline, before, { publicKeyPath, requireSignature });
   const after = await loadSnapshotFile(current);
   const { diff, config } = await withSuppressions(diffSnapshots(before, after), configPath);
   const effectiveFailOn = failOn ?? config?.failOn ?? 'high';
@@ -420,6 +538,8 @@ async function checkCommand(args) {
   let out = null;
   let configPath = null;
   let journalPath = null;
+  let publicKeyPath = null;
+  let requireSignature = false;
   let url = null;
   let transport = 'auto';
   let timeoutMs = 20_000;
@@ -463,6 +583,11 @@ async function checkCommand(args) {
     } else if (arg === '--config') {
       configPath = takeValue(args, i, arg);
       i++;
+    } else if (arg === '--public-key') {
+      publicKeyPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--require-signature') {
+      requireSignature = true;
     } else if (arg === '--out') {
       out = takeValue(args, i, arg);
       i++;
@@ -488,6 +613,7 @@ async function checkCommand(args) {
   if (serverCmd.length === 0 && !url) throw new Error('check requires a server command after --, or --url <url>');
 
   const before = await loadSnapshotFile(baseline);
+  await assertBaselineSignature(baseline, before, { publicKeyPath, requireSignature });
   const after = await captureFromSource({ serverCmd, url, headers, transport, timeoutMs, env });
   const { diff, config } = await withSuppressions(diffSnapshots(before, after), configPath);
   const effectiveFailOn = failOn ?? config?.failOn ?? 'high';
@@ -522,6 +648,7 @@ async function acceptCommand(args) {
   let url = null;
   let transport = 'auto';
   let timeoutMs = 20_000;
+  let signKeyPath = null;
   const env = {};
   const headers = {};
   const serverCmd = [];
@@ -549,6 +676,9 @@ async function acceptCommand(args) {
       i++;
     } else if (arg === '--note') {
       note = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--sign-key') {
+      signKeyPath = takeValue(args, i, arg);
       i++;
     } else if (arg === '--by') {
       by = takeValue(args, i, arg);
@@ -602,6 +732,11 @@ async function acceptCommand(args) {
 
   const destination = out ?? baseline;
   await saveSnapshot(accepted, destination);
+  if (signKeyPath) {
+    const privatePem = await readPrivateKey(signKeyPath);
+    await saveSignatureFile(`${destination}.sig`, signSnapshot(accepted, privatePem));
+    console.error(`tooldrift: signed new baseline -> ${destination}.sig`);
+  }
   console.error(
     `tooldrift: baseline updated -> ${destination} (approved surface ${accepted.surfaceHash.slice(0, 12)}` +
       `${note ? `, note: ${note}` : ''})`,
@@ -787,6 +922,14 @@ function parseBatchFlags(args, helpText) {
     journalPath: null,
     noJournal: false,
     requireBaseline: false,
+    discover: false,
+    intervalSeconds: 300,
+    once: false,
+    webhook: null,
+    noNotify: false,
+    publicKeyPath: null,
+    requireSignature: false,
+    signKeyPath: null,
     timeoutMs: 20_000,
     env: {},
   };
@@ -817,6 +960,27 @@ function parseBatchFlags(args, helpText) {
       i++;
     } else if (arg === '--no-journal') {
       opts.noJournal = true;
+    } else if (arg === '--discover') {
+      opts.discover = true;
+    } else if (arg === '--interval') {
+      opts.intervalSeconds = Number(takeValue(args, i, arg));
+      i++;
+      if (!Number.isFinite(opts.intervalSeconds) || opts.intervalSeconds <= 0) throw new Error('--interval must be a positive number of seconds');
+    } else if (arg === '--once') {
+      opts.once = true;
+    } else if (arg === '--webhook') {
+      opts.webhook = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--public-key') {
+      opts.publicKeyPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--require-signature') {
+      opts.requireSignature = true;
+    } else if (arg === '--sign-key') {
+      opts.signKeyPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--no-notify') {
+      opts.noNotify = true;
     } else if (arg === '--require-baseline') {
       opts.requireBaseline = true;
     } else if (arg === '--timeout') {
@@ -849,16 +1013,41 @@ async function appendBatchJournal(opts, entries) {
   }
 }
 
-async function checkConfigCommand(args) {
-  const opts = parseBatchFlags(args, COMMAND_HELP['check-config']);
-  if (opts.help) return 0;
-  if (!['text', 'json', 'markdown', 'sarif'].includes(opts.format)) {
-    throw new Error(`invalid --format "${opts.format}" (expected text|json|markdown|sarif)`);
+async function resolveBatchServers(opts) {
+  if (opts.fromConfig) {
+    const parsed = await loadAgentConfigFile(opts.fromConfig);
+    return {
+      servers: parsed.servers.map((s) => ({ ...s, sourcePath: opts.fromConfig })),
+      formatLabel: parsed.format,
+      sourceLabel: opts.fromConfig,
+      discovered: null,
+    };
   }
-  if (!opts.fromConfig) throw new Error('check-config requires --from-config <agent-config.json>');
+  const discovered = await discoverAgentConfigs();
+  if (discovered.found.length === 0) {
+    const searched = discovered.candidates.map((c) => `  ${c.path}`).join('\n');
+    throw new Error(
+      'no agent MCP config found. Searched:\n' + searched +
+        '\nPass --from-config <path> to point at a config explicitly.',
+    );
+  }
+  const merged = mergeDiscoveredConfigs(discovered.found);
+  for (const dup of merged.duplicates) {
+    console.error(`tooldrift: warning: duplicate server "${dup.name}" in ${dup.dropped} (keeping ${dup.kept})`);
+  }
+  for (const skip of discovered.skipped) {
+    console.error(`tooldrift: warning: skipping ${skip.path}: ${skip.reason}`);
+  }
+  return {
+    servers: merged.servers,
+    formatLabel: `discovered (${discovered.found.map((f) => f.label).join(', ')})`,
+    sourceLabel: discovered.found.map((f) => f.path).join(', '),
+    discovered,
+  };
+}
 
-  const agentConfig = await loadAgentConfigFile(opts.fromConfig);
-  if (agentConfig.servers.length === 0) throw new Error(`agent config ${opts.fromConfig} declares no servers`);
+async function executeCheckConfig(opts) {
+  const resolved = await resolveBatchServers(opts);
 
   const suppressionConfig = await loadConfigForDiff(opts.configPath);
   const effectiveFailOn = opts.failOn ?? suppressionConfig?.failOn ?? 'high';
@@ -868,7 +1057,7 @@ async function checkConfigCommand(args) {
   let sawCaptureError = false;
   let sawMissingBaseline = false;
 
-  for (const entry of agentConfig.servers) {
+  for (const entry of resolved.servers) {
     const baselinePath = join(opts.baselinesDir, `${safeBaselineName(entry.name)}.json`);
     let current;
     try {
@@ -893,6 +1082,10 @@ async function checkConfigCommand(args) {
         continue;
       }
       await saveSnapshot(current, baselinePath);
+      if (opts.signKeyPath) {
+        const privatePem = await readPrivateKey(opts.signKeyPath);
+        await saveSignatureFile(`${baselinePath}.sig`, signSnapshot(current, privatePem));
+      }
       results.push({ name: entry.name, status: 'new', baseline: baselinePath, current });
       journalEntries.push(
         makeJournalEntry({
@@ -908,6 +1101,10 @@ async function checkConfigCommand(args) {
       continue;
     }
 
+    await assertBaselineSignature(baselinePath, baseline, {
+      publicKeyPath: opts.publicKeyPath,
+      requireSignature: opts.requireSignature,
+    });
     const { diff } = await withSuppressions(diffSnapshots(baseline, current), opts.configPath);
     results.push({ name: entry.name, status: diff.summary.verdict, baseline: baselinePath, current, diff });
     journalEntries.push(
@@ -924,12 +1121,24 @@ async function checkConfigCommand(args) {
   }
 
   await appendBatchJournal(opts, journalEntries);
+  return { results, resolved, effectiveFailOn, sawCaptureError, sawMissingBaseline };
+}
+
+async function checkConfigCommand(args) {
+  const opts = parseBatchFlags(args, COMMAND_HELP['check-config']);
+  if (opts.help) return 0;
+  if (!['text', 'json', 'markdown', 'sarif'].includes(opts.format)) {
+    throw new Error(`invalid --format "${opts.format}" (expected text|json|markdown|sarif)`);
+  }
+  const { results, resolved, effectiveFailOn, sawCaptureError, sawMissingBaseline } =
+    await executeCheckConfig(opts);
+
 
   const labelFor = (r) => ({ baseline: r.baseline, current: r.current?.command ?? '(captured)' });
   if (opts.format === 'json') {
     const payload = {
-      config: opts.fromConfig,
-      format: agentConfig.format,
+      config: resolved.sourceLabel,
+      format: resolved.formatLabel,
       baselinesDir: opts.baselinesDir,
       servers: results.map((r) => ({
         name: r.name,
@@ -955,7 +1164,7 @@ async function checkConfigCommand(args) {
     const items = results.filter((r) => r.diff).map((r) => ({ diff: r.diff, labels: labelFor(r) }));
     process.stdout.write(renderSarifMulti(items));
   } else if (opts.format === 'markdown') {
-    const lines = [`## tooldrift check-config — ${opts.fromConfig}`, ''];
+    const lines = [`## tooldrift check-config — ${resolved.sourceLabel}`, ''];
     for (const r of results) {
       lines.push(`- **${r.name}**: ${r.status}${r.error ? ` — ${r.error}` : ''}`);
     }
@@ -966,7 +1175,7 @@ async function checkConfigCommand(args) {
     }
     process.stdout.write(lines.join('\n'));
   } else {
-    const lines = [`tooldrift check-config — ${opts.fromConfig} (${agentConfig.servers.length} servers, format: ${agentConfig.format})`, ''];
+    const lines = [`tooldrift check-config — ${resolved.sourceLabel} (${resolved.servers.length} servers, format: ${resolved.formatLabel})`, ''];
     for (const r of results) {
       if (r.status === 'error') lines.push(`${r.name}: ERROR — ${r.error}`);
       else if (r.status === 'new') lines.push(`${r.name}: NEW — baseline written to ${r.baseline}`);
@@ -999,19 +1208,20 @@ async function snapshotConfigCommand(args) {
   if (!['text', 'json'].includes(opts.format)) {
     throw new Error(`invalid --format "${opts.format}" for snapshot-config (expected text|json)`);
   }
-  if (!opts.fromConfig) throw new Error('snapshot-config requires --from-config <agent-config.json>');
-
-  const agentConfig = await loadAgentConfigFile(opts.fromConfig);
-  if (agentConfig.servers.length === 0) throw new Error(`agent config ${opts.fromConfig} declares no servers`);
+  const resolved = await resolveBatchServers(opts);
 
   const results = [];
   const journalEntries = [];
   let sawError = false;
-  for (const entry of agentConfig.servers) {
+  for (const entry of resolved.servers) {
     const baselinePath = join(opts.baselinesDir, `${safeBaselineName(entry.name)}.json`);
     try {
       const current = await captureEntry(entry, { timeoutMs: opts.timeoutMs, envOverrides: opts.env });
       await saveSnapshot(current, baselinePath);
+      if (opts.signKeyPath) {
+        const privatePem = await readPrivateKey(opts.signKeyPath);
+        await saveSignatureFile(`${baselinePath}.sig`, signSnapshot(current, privatePem));
+      }
       results.push({ name: entry.name, status: 'snapshot', baseline: baselinePath, current });
       journalEntries.push(
         makeJournalEntry({
@@ -1032,9 +1242,9 @@ async function snapshotConfigCommand(args) {
   await appendBatchJournal(opts, journalEntries);
 
   if (opts.format === 'json') {
-    process.stdout.write(`${JSON.stringify({ config: opts.fromConfig, baselinesDir: opts.baselinesDir, servers: results.map((r) => ({ name: r.name, status: r.status, baseline: r.baseline, ...(r.error ? { error: r.error } : {}) })) }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ config: resolved.sourceLabel, baselinesDir: opts.baselinesDir, servers: results.map((r) => ({ name: r.name, status: r.status, baseline: r.baseline, ...(r.error ? { error: r.error } : {}) })) }, null, 2)}\n`);
   } else {
-    const lines = [`tooldrift snapshot-config — ${opts.fromConfig} (${agentConfig.servers.length} servers)`, ''];
+    const lines = [`tooldrift snapshot-config — ${resolved.sourceLabel} (${resolved.servers.length} servers)`, ''];
     for (const r of results) {
       if (r.status === 'error') lines.push(`${r.name}: ERROR — ${r.error}`);
       else lines.push(`${r.name}: wrote ${r.baseline} (${r.current.tools.length} tools, ${(r.current.prompts ?? []).length} prompts, ${(r.current.resources ?? []).length} resources)`);
@@ -1042,6 +1252,123 @@ async function snapshotConfigCommand(args) {
     process.stdout.write(`${lines.join('\n')}\n`);
   }
   return sawError ? 2 : 0;
+}
+
+const WATCH_STATUS_RANK = {
+  clean: 0,
+  new: 0,
+  'baseline-created': 0,
+  drift: 1,
+  'missing-baseline': 1,
+  'unsafe-drift': 2,
+  error: 3,
+};
+
+async function watchNotify(server, from, to, result, { webhook, noNotify }) {
+  const title = `tooldrift: ${server} ${from} → ${to}`;
+  const body = result?.diff
+    ? `${result.diff.summary.total} finding(s): ${result.diff.findings[0]?.title ?? ''}`
+    : (result?.error ?? '');
+  console.error(`[watch] ALERT ${title}${body ? ` — ${body}` : ''}`);
+  if (!noNotify) {
+    try {
+      const { spawn } = await import('node:child_process');
+      const child = spawn('notify-send', [title, body], { stdio: 'ignore', detached: true });
+      child.on('error', () => {});
+      child.unref();
+    } catch {}
+  }
+  if (webhook) {
+    try {
+      await fetch(webhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event: 'drift-transition',
+          ts: new Date().toISOString(),
+          server,
+          from,
+          to,
+          summary: result?.diff?.summary ?? null,
+          findings: result?.diff?.findings ?? [],
+          error: result?.error ?? null,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (err) {
+      console.error(`[watch] webhook delivery failed: ${err.message}`);
+    }
+  }
+}
+
+async function watchCommand(args) {
+  const opts = parseBatchFlags(args, COMMAND_HELP.watch);
+  if (opts.help) return 0;
+
+  let stopping = false;
+  const stop = () => {
+    stopping = true;
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+
+  const sleepInterruptible = async (ms) => {
+    const started = Date.now();
+    while (!stopping && Date.now() - started < ms) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
+
+  let ticks = 0;
+  let alerts = 0;
+  let previous = null;
+  console.error(
+    `[watch] polling every ${opts.intervalSeconds}s (Ctrl-C to stop)${opts.webhook ? `, webhook ${opts.webhook}` : ''}`,
+  );
+
+  try {
+    while (!stopping) {
+      ticks++;
+      let outcome;
+      try {
+        outcome = await executeCheckConfig(opts);
+      } catch (err) {
+        console.error(`[watch] tick ${ticks} failed: ${err.message}`);
+        if (opts.once) return 2;
+        await sleepInterruptible(opts.intervalSeconds * 1000);
+        continue;
+      }
+      const { results, effectiveFailOn, sawCaptureError, sawMissingBaseline } = outcome;
+      const statuses = results.map((r) => `${r.name}=${r.status}`).join(' ');
+      console.error(`[watch] tick ${ticks} ${new Date().toISOString()} ${statuses}`);
+
+      if (previous) {
+        for (const r of results) {
+          const before = previous.get(r.name);
+          if (before === undefined || before === r.status) continue;
+          const rankBefore = WATCH_STATUS_RANK[before] ?? 0;
+          const rankNow = WATCH_STATUS_RANK[r.status] ?? 0;
+          if (rankNow > rankBefore && rankNow >= 1) {
+            alerts++;
+            await watchNotify(r.name, before, r.status, r, opts);
+          }
+        }
+      }
+      previous = new Map(results.map((r) => [r.name, r.status]));
+
+      if (opts.once) {
+        if (sawCaptureError) return 2;
+        if (sawMissingBaseline) return 1;
+        return results.some((r) => r.diff && exitCodeFor(r.diff, effectiveFailOn) === 1) ? 1 : 0;
+      }
+      await sleepInterruptible(opts.intervalSeconds * 1000);
+    }
+  } finally {
+    process.removeListener('SIGINT', stop);
+    process.removeListener('SIGTERM', stop);
+  }
+  console.error(`[watch] stopped after ${ticks} tick(s), ${alerts} alert(s)`);
+  return 0;
 }
 
 async function historyCommand(args) {
@@ -1083,6 +1410,221 @@ async function historyCommand(args) {
   return 0;
 }
 
+async function keygenCommand(args) {
+  let outDir = '.tooldrift/keys';
+  let force = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(COMMAND_HELP.keygen);
+      return 0;
+    } else if (arg === '--out-dir') {
+      outDir = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--force') {
+      force = true;
+    } else if (arg.startsWith('--')) {
+      throw new Error(`unknown flag ${arg}`);
+    } else {
+      throw new Error(`unexpected argument ${arg}`);
+    }
+  }
+  const { join: pathJoin } = await import('node:path');
+  const keyPath = pathJoin(outDir, 'tooldrift.key');
+  if (!force) {
+    try {
+      await readFile(keyPath, 'utf8');
+      throw new Error(`signing key already exists at ${keyPath} (pass --force to overwrite — this invalidates signatures made with the old key)`);
+    } catch (err) {
+      if (err.message.includes('already exists')) throw err;
+      // missing file is the expected path
+    }
+  }
+  const { keyPath: kp, pubPath, fingerprint } = await generateSigningKeys(outDir);
+  console.error(`tooldrift: wrote ${kp} (keep private, mode 600)`);
+  console.error(`tooldrift: wrote ${pubPath} (share freely)`);
+  console.error(`tooldrift: public key fingerprint ${fingerprint.slice(0, 16)}…`);
+  return 0;
+}
+
+async function signCommand(args) {
+  let baseline = null;
+  let keyPath = null;
+  let out = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(COMMAND_HELP.sign);
+      return 0;
+    } else if (arg === '--baseline') {
+      baseline = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--key') {
+      keyPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--out') {
+      out = takeValue(args, i, arg);
+      i++;
+    } else if (arg.startsWith('--')) {
+      throw new Error(`unknown flag ${arg}`);
+    } else if (!baseline) {
+      baseline = arg;
+    }
+  }
+  if (!baseline) throw new Error('sign requires --baseline <snapshot.json>');
+  if (!keyPath) throw new Error('sign requires --key <private-key.pem> (create one with `tooldrift keygen`)');
+  const snapshot = await loadSnapshotFile(baseline);
+  const privatePem = await readPrivateKey(keyPath);
+  const sigObj = signSnapshot(snapshot, privatePem);
+  const dest = out ?? `${baseline}.sig`;
+  await saveSignatureFile(dest, sigObj);
+  console.error(`tooldrift: signed ${baseline} -> ${dest} (fingerprint ${String(sigObj.fingerprint).slice(0, 16)}…)`);
+  return 0;
+}
+
+async function verifyCommand(args) {
+  let baseline = null;
+  let publicKeyPath = null;
+  let sigPath = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(COMMAND_HELP.verify);
+      return 0;
+    } else if (arg === '--baseline') {
+      baseline = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--public-key') {
+      publicKeyPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--sig') {
+      sigPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg.startsWith('--')) {
+      throw new Error(`unknown flag ${arg}`);
+    } else if (!baseline) {
+      baseline = arg;
+    }
+  }
+  if (!baseline) throw new Error('verify requires --baseline <snapshot.json>');
+  if (!publicKeyPath) throw new Error('verify requires --public-key <public-key.pem>');
+  const snapshot = await loadSnapshotFile(baseline);
+  const sigObj = await loadSignatureFile(sigPath ?? `${baseline}.sig`);
+  const publicPem = await readPublicKey(publicKeyPath);
+  const result = verifySnapshotSignature(snapshot, sigObj, publicPem);
+  if (!result.ok) {
+    console.error(`tooldrift: signature INVALID for ${baseline}: ${result.reason}`);
+    return 1;
+  }
+  process.stdout.write(`tooldrift: signature valid for ${baseline} (fingerprint ${String(sigObj.fingerprint).slice(0, 16)}…)\n`);
+  return 0;
+}
+
+async function doctorCommand(args) {
+  let baselinesDir = '.tooldrift';
+  let fromConfig = null;
+  let journalPath = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(COMMAND_HELP.doctor);
+      return 0;
+    } else if (arg === '--baselines') {
+      baselinesDir = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--from-config') {
+      fromConfig = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--journal') {
+      journalPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg.startsWith('--')) {
+      throw new Error(`unknown flag ${arg}`);
+    } else {
+      throw new Error(`unexpected argument ${arg}`);
+    }
+  }
+  journalPath = journalPath ?? join(baselinesDir, 'journal.jsonl');
+
+  const checks = [];
+  const add = (status, label, detail) => checks.push({ status, label, detail });
+
+  const major = Number(process.versions.node.split('.')[0]);
+  add(major >= 20 ? 'pass' : 'fail', 'node', `v${process.versions.node} (requires >= 20)`);
+
+  if (fromConfig) {
+    try {
+      const parsed = await loadAgentConfigFile(fromConfig);
+      add('pass', 'agent config', `${fromConfig}: ${parsed.servers.length} server(s) [${parsed.format}]`);
+    } catch (err) {
+      add('fail', 'agent config', `${fromConfig}: ${err.message}`);
+    }
+  } else {
+    const discovered = await discoverAgentConfigs();
+    if (discovered.found.length > 0) {
+      const summary = discovered.found.map((f) => `${f.label} (${f.servers.length})`).join(', ');
+      add('pass', 'agent configs', `found ${discovered.found.length}: ${summary}`);
+    } else {
+      add('warn', 'agent configs', `none found in ${discovered.candidates.length} searched locations`);
+    }
+    for (const skip of discovered.skipped) add('warn', 'config skipped', `${skip.path}: ${skip.reason}`);
+  }
+
+  const { readdir } = await import('node:fs/promises');
+  try {
+    const files = (await readdir(baselinesDir)).filter((f) => f.endsWith('.json'));
+    let valid = 0;
+    const corrupt = [];
+    for (const f of files) {
+      try {
+        await loadSnapshotFile(join(baselinesDir, f));
+        valid++;
+      } catch (err) {
+        corrupt.push(`${f}: ${err.message}`);
+      }
+    }
+    if (corrupt.length === 0 && valid > 0) add('pass', 'baselines', `${valid} valid snapshot(s) in ${baselinesDir}`);
+    else if (valid === 0 && files.length === 0) add('warn', 'baselines', `no snapshots in ${baselinesDir} yet (run snapshot/snapshot-config)`);
+    else add('fail', 'baselines', `${valid} valid, ${corrupt.length} corrupt: ${corrupt.join('; ')}`);
+  } catch {
+    add('warn', 'baselines', `directory ${baselinesDir} does not exist yet`);
+  }
+
+  try {
+    const entries = await readJournal(journalPath);
+    add('pass', 'journal', `${journalPath}: ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`);
+  } catch (err) {
+    if (err.message.includes('cannot read journal')) add('warn', 'journal', `no journal at ${journalPath} yet`);
+    else add('fail', 'journal', err.message);
+  }
+
+  const pubPath = join(baselinesDir, 'keys', 'tooldrift.pub');
+  try {
+    const pem = await readPublicKey(pubPath);
+    const { publicKeyFingerprint } = await import('./signing.js');
+    add('pass', 'signing', `public key at ${pubPath} (fingerprint ${publicKeyFingerprint(pem).slice(0, 16)}…)`);
+  } catch {
+    add('warn', 'signing', `no signing key in ${join(baselinesDir, 'keys')} (run: tooldrift keygen)`);
+  }
+
+  const marker = { pass: '[ok]  ', warn: '[warn]', fail: '[FAIL]' };
+  const lines = ['tooldrift doctor', ''];
+  for (const c of checks) lines.push(`${marker[c.status]} ${c.label}: ${c.detail}`);
+  process.stdout.write(`${lines.join('\n')}\n`);
+  return checks.some((c) => c.status === 'fail') ? 1 : 0;
+}
+
+async function completionsCommand(args) {
+  const shell = args.find((a) => !a.startsWith('--')) ?? 'bash';
+  if (args.includes('--help') || args.includes('-h')) {
+    process.stdout.write(COMMAND_HELP.completions);
+    return 0;
+  }
+  const { completionsFor } = await import('./completions.js');
+  process.stdout.write(completionsFor(shell));
+  return 0;
+}
+
 export async function main(argv) {
   try {
     if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') {
@@ -1111,14 +1653,20 @@ export async function main(argv) {
         return await snapshotConfigCommand(rest);
       case 'history':
         return await historyCommand(rest);
+      case 'watch':
+        return await watchCommand(rest);
       case 'verify':
-        // Friendly alias behaviour is deliberately NOT provided: verify
-        // implies a yes/no hash check, which is canary's job. Point there.
-        throw new Error(
-          '"verify" is not a tooldrift command — for a binary surface-hash check use `canary verify`; `tooldrift check` explains the drift semantically',
-        );
+        return await verifyCommand(rest);
+      case 'keygen':
+        return await keygenCommand(rest);
+      case 'sign':
+        return await signCommand(rest);
+      case 'doctor':
+        return await doctorCommand(rest);
+      case 'completions':
+        return await completionsCommand(rest);
       default:
-        throw new Error(`unknown command "${command}" (expected snapshot, diff, check, check-config, snapshot-config, accept, policy, render, import-canary, or history)`);
+        throw new Error(`unknown command "${command}" (expected snapshot, diff, check, check-config, snapshot-config, accept, policy, render, import-canary, history, watch, keygen, sign, verify, doctor, or completions)`);
     }
   } catch (err) {
     console.error(`tooldrift: error: ${err.message}`);

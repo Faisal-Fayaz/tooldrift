@@ -12,8 +12,9 @@
 // templates (VS Code style) — substituted from the process env and the
 // config file's directory.
 
-import { readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { access, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 /** Strip // and /* *\/ comments outside strings (JSONC tolerance). */
 export function stripJsonComments(text) {
@@ -140,6 +141,24 @@ export function parseAgentConfig(raw, { source = '<config>', configDir = '.', en
   } else if (raw.mcp && typeof raw.mcp === 'object') {
     format = 'opencode';
     table = raw.mcp;
+  } else if (raw.projects && typeof raw.projects === 'object') {
+    // Claude Code's ~/.claude.json nests servers per project:
+    // { projects: { "/abs/project/path": { mcpServers: { name: {...} } } } }
+    const servers = [];
+    for (const projectPath of Object.keys(raw.projects).sort()) {
+      const projectTable = raw.projects[projectPath]?.mcpServers;
+      if (!projectTable || typeof projectTable !== 'object') continue;
+      const base = projectPath.split(/[\\/]/).filter(Boolean).pop() || 'project';
+      for (const [name, v] of Object.entries(projectTable)) {
+        if (v && typeof v === 'object' && v.enabled === false) continue;
+        servers.push(normalizeEntry(`${base}:${name}`, v, 'mcpServers', ctx));
+      }
+    }
+    if (servers.length === 0) {
+      throw new Error(`agent config ${source} has no "mcpServers", "servers", or "mcp" table — is this an MCP client config?`);
+    }
+    servers.sort((a, b) => a.name.localeCompare(b.name));
+    return { format: 'claude-projects', servers };
   } else {
     throw new Error(
       `agent config ${source} has no "mcpServers", "servers", or "mcp" table — is this an MCP client config?`,
@@ -152,6 +171,87 @@ export function parseAgentConfig(raw, { source = '<config>', configDir = '.', en
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return { format, servers };
+}
+
+/**
+ * Well-known agent MCP config locations per platform, in discovery order.
+ * Pure function of (platform, env, home) so tests can pass fakes.
+ */
+export function defaultConfigCandidates({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+  const candidates = [];
+  const add = (label, p) => p && candidates.push({ label, path: p });
+
+  add('Claude Code', join(home, '.claude.json'));
+  if (platform === 'darwin') {
+    add('Claude Desktop', join(home, 'Library/Application Support/Claude/claude_desktop_config.json'));
+    add('Cursor', join(home, 'Library/Application Support/Cursor/User/mcp.json'));
+    add('VS Code', join(home, 'Library/Application Support/Code/User/mcp.json'));
+  } else if (platform === 'win32') {
+    const appData = env.APPDATA || join(home, 'AppData', 'Roaming');
+    add('Claude Desktop', join(appData, 'Claude', 'claude_desktop_config.json'));
+    add('Cursor', join(appData, 'Cursor', 'User', 'mcp.json'));
+    add('VS Code', join(appData, 'Code', 'User', 'mcp.json'));
+    add('OpenCode', join(appData, 'opencode', 'opencode.json'));
+  } else {
+    add('Claude Desktop', join(home, '.config', 'Claude', 'claude_desktop_config.json'));
+    add('Cursor (linux)', join(home, '.cursor', 'mcp.json'));
+    add('Cursor (linux)', join(home, '.config', 'Cursor', 'User', 'mcp.json'));
+    add('VS Code', join(home, '.config', 'Code', 'User', 'mcp.json'));
+  }
+  add('OpenCode', join(home, '.config', 'opencode', 'opencode.json'));
+  add('OpenCode', join(home, '.opencode', 'opencode.json'));
+  return candidates;
+}
+
+async function pathExists(path) {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Find every usable agent config on this machine.
+ * Returns [{ label, path, format, servers }] for configs that exist, parse,
+ * and declare at least one server. Unparseable candidates are skipped and
+ * reported in `skipped` so `doctor`/discovery can explain what was ignored.
+ */
+export async function discoverAgentConfigs(options = {}) {
+  const candidates = defaultConfigCandidates(options);
+  const found = [];
+  const skipped = [];
+  for (const { label, path } of candidates) {
+    if (!(await pathExists(path))) continue;
+    try {
+      const parsed = await loadAgentConfigFile(path);
+      if (parsed.servers.length === 0) {
+        skipped.push({ label, path, reason: 'declares no servers' });
+      } else {
+        found.push({ label, path, format: parsed.format, servers: parsed.servers });
+      }
+    } catch (err) {
+      skipped.push({ label, path, reason: err.message });
+    }
+  }
+  return { found, skipped, candidates };
+}
+
+/** Merge several discovered configs into one server list (first name wins). */
+export function mergeDiscoveredConfigs(found) {
+  const byName = new Map();
+  const duplicates = [];
+  for (const cfg of found) {
+    for (const server of cfg.servers) {
+      if (byName.has(server.name)) {
+        duplicates.push({ name: server.name, kept: byName.get(server.name).sourcePath, dropped: cfg.path });
+      } else {
+        byName.set(server.name, { ...server, sourcePath: cfg.path, sourceLabel: cfg.label });
+      }
+    }
+  }
+  return { servers: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)), duplicates };
 }
 
 export async function loadAgentConfigFile(path) {

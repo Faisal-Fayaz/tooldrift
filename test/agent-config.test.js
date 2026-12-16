@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseAgentConfig, parseJsonConfigText, stripJsonComments } from '../src/agent-config.js';
+import { defaultConfigCandidates, parseAgentConfig, parseJsonConfigText, stripJsonComments } from '../src/agent-config.js';
 
 test('mcpServers shape (Claude/Cursor): stdio + remote entries normalised and sorted', () => {
   const parsed = parseAgentConfig({
@@ -66,6 +66,28 @@ test('JSONC: comments are stripped outside strings, preserved inside them', () =
   const raw = parseJsonConfigText(text, 'mcp.json');
   assert.equal(raw.mcpServers.s.command, 'npx');
   assert.equal(stripJsonComments('"http://x//y"'), '"http://x//y"');
+});
+
+test('Claude Code nested projects.<path>.mcpServers are flattened with project prefix', () => {
+  const parsed = parseAgentConfig({
+    projects: {
+      '/home/u/code/myapp': { mcpServers: { db: { command: 'npx', args: ['db-server'] } } },
+      '/home/u/code/other': { mcpServers: {} },
+    },
+  });
+  assert.equal(parsed.format, 'claude-projects');
+  assert.deepEqual(parsed.servers.map((s) => s.name), ['myapp:db']);
+  assert.equal(parsed.servers[0].command, 'npx');
+});
+
+test('discovery candidates include the well-known locations for the platform', () => {
+  const linux = defaultConfigCandidates({ platform: 'linux', env: {}, home: '/home/u' });
+  const paths = linux.map((c) => c.path);
+  assert.ok(paths.includes('/home/u/.claude.json'));
+  assert.ok(paths.some((p) => p.includes('opencode')));
+  assert.ok(paths.some((p) => p.includes('Cursor')));
+  const mac = defaultConfigCandidates({ platform: 'darwin', env: {}, home: '/Users/u' });
+  assert.ok(mac.some((c) => c.path.includes('Library/Application Support/Claude')));
 });
 
 test('invalid configs throw clear errors', () => {
