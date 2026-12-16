@@ -9,13 +9,22 @@
 // An unreachable server is an error, never a clean result.
 
 import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { loadAgentConfigFile } from './agent-config.js';
 import { SEVERITY_RANK, severityRank } from './classify.js';
 import { applySuppressions, loadConfigForDiff } from './config.js';
 import { diffSnapshots } from './diff.js';
 import { generateToolwallPolicy, snapshotFromCanaryReport } from './integrations.js';
 import { captureSnapshot } from './mcp-client.js';
+import {
+  appendJournal,
+  DEFAULT_JOURNAL_PATH,
+  makeJournalEntry,
+  readJournal,
+  renderHistoryText,
+} from './journal.js';
 import { captureSnapshotRemote } from './remote-client.js';
-import { render } from './report.js';
+import { render, renderSarifMulti } from './report.js';
 import { loadSnapshotFile, normalizeSnapshot, saveSnapshot } from './snapshot.js';
 
 const FORMATS = ['text', 'json', 'markdown', 'sarif'];
@@ -42,6 +51,12 @@ Usage:
       Seed a baseline from a canary surface dump.
   tooldrift render --diff <diff.json> [--format markdown|sarif|…]
       Re-render a JSON diff in another format without re-capturing.
+  tooldrift check-config --from-config <agent-config> --baselines <dir>
+      Snapshot/check EVERY server in an agent MCP config (Claude/Cursor/VS Code/OpenCode).
+  tooldrift snapshot-config --from-config <agent-config> --baselines <dir>
+      (Re)write baselines for every server in an agent MCP config.
+  tooldrift history [--journal <path>]
+      Show the drift journal: every recorded check, oldest first.
 
 Options (diff/check):
   --format <text|json|markdown|sarif>  Report format (default: text)
@@ -49,6 +64,16 @@ Options (diff/check):
                                   critical|high|medium|low|info|any|never (default: high)
   --out <file>                    Write the report to a file instead of stdout
   --config <file>                 Suppressions config (default: .tooldriftrc.json if present)
+
+Options (check):
+  --journal <path>                Append this check to a drift journal (JSONL)
+
+Options (check-config/snapshot-config):
+  --from-config <path>            Agent MCP config file to read servers from
+  --baselines <dir>               Baseline snapshot directory (default: .tooldrift)
+  --require-baseline              check-config: a missing baseline is a failure
+  --journal <path>                Journal path (default: <baselines>/journal.jsonl)
+  --no-journal                    Disable journaling
 
 Options (snapshot/check/accept):
   --timeout <ms>                  Server handshake timeout (default: 20000)
@@ -110,6 +135,7 @@ Options:
   --fail-on <severity>           critical|high|medium|low|info|any|never (default: high)
   --out <file>                   Write the report to a file instead of stdout
   --config <file>                Suppressions config (default: .tooldriftrc.json if present)
+  --journal <path>               Append this check to a drift journal (JSONL)
   --url <url>                    Remote server instead of a local command
   --header K: V                  Header for --url (repeatable)
   --transport <t>                http|sse|auto (default: inferred from URL)
@@ -132,6 +158,50 @@ Usage:
   tooldrift policy --diff <diff.json> [--out policy.json]
 
 Critical findings -> deny, high -> ask, below that -> no rule.
+`,
+  'check-config': `tooldrift check-config — check every server in an agent MCP config
+
+Usage:
+  tooldrift check-config --from-config <agent-config.json> [--baselines <dir>]
+
+Reads Claude/Desktop/Code/Cursor/VS Code ("mcpServers"/"servers") or OpenCode
+("mcp") configs, captures each server, and diffs it against
+<baselines>/<server>.json. A server with no baseline yet gets one written
+and is reported as "new" (use --require-baseline to fail instead).
+
+Options:
+  --baselines <dir>      Baseline directory (default: .tooldrift)
+  --require-baseline     Missing baseline = failure (exit 1)
+  --format <fmt>         text|json|markdown|sarif (default: text)
+  --fail-on <severity>   critical|high|medium|low|info|any|never (default: high)
+  --config <file>        Suppressions config (.tooldriftrc.json auto-discovered)
+  --journal <path>       Journal path (default: <baselines>/journal.jsonl)
+  --no-journal           Disable journaling
+  --timeout <ms>         Per-server handshake timeout (default: 20000)
+  --env KEY=VALUE        Extra env for stdio servers (repeatable)
+`,
+  'snapshot-config': `tooldrift snapshot-config — (re)write baselines for every configured server
+
+Usage:
+  tooldrift snapshot-config --from-config <agent-config.json> [--baselines <dir>]
+
+Options:
+  --baselines <dir>      Baseline directory (default: .tooldrift)
+  --journal <path>       Journal path (default: <baselines>/journal.jsonl)
+  --no-journal           Disable journaling
+  --format <text|json>   (default: text)
+  --timeout <ms>         Per-server handshake timeout (default: 20000)
+  --env KEY=VALUE        Extra env for stdio servers (repeatable)
+`,
+  history: `tooldrift history — show the drift journal
+
+Usage:
+  tooldrift history [--journal <path>] [--format text|json] [--limit <n>]
+
+Options:
+  --journal <path>       (default: .tooldrift/journal.jsonl)
+  --format <text|json>   (default: text)
+  --limit <n>            Show only the last n entries
 `,
   render: `tooldrift render — re-render a JSON diff in another format
 
@@ -349,6 +419,7 @@ async function checkCommand(args) {
   let failOn = null;
   let out = null;
   let configPath = null;
+  let journalPath = null;
   let url = null;
   let transport = 'auto';
   let timeoutMs = 20_000;
@@ -386,6 +457,9 @@ async function checkCommand(args) {
     } else if (arg === '--transport') {
       transport = parseTransport(takeValue(args, i, arg));
       i++;
+    } else if (arg === '--journal') {
+      journalPath = takeValue(args, i, arg);
+      i++;
     } else if (arg === '--config') {
       configPath = takeValue(args, i, arg);
       i++;
@@ -417,6 +491,21 @@ async function checkCommand(args) {
   const after = await captureFromSource({ serverCmd, url, headers, transport, timeoutMs, env });
   const { diff, config } = await withSuppressions(diffSnapshots(before, after), configPath);
   const effectiveFailOn = failOn ?? config?.failOn ?? 'high';
+  if (journalPath) {
+    try {
+      await appendJournal(journalPath, makeJournalEntry({
+        command: 'check',
+        server: after.server?.name ?? after.command ?? serverCmd.join(' '),
+        before,
+        after,
+        verdict: diff.summary.verdict,
+        findingsBySeverity: diff.summary.bySeverity,
+        total: diff.summary.total,
+      }));
+    } catch (err) {
+      console.error(`tooldrift: warning: could not write journal ${journalPath}: ${err.message}`);
+    }
+  }
   await emitReport(
     render(diff, { baseline, current: after.command ?? serverCmd.join(' ') }, format),
     out,
@@ -674,6 +763,326 @@ async function renderCommand(args) {
   return 0;
 }
 
+function safeBaselineName(name) {
+  return String(name).replace(/[^A-Za-z0-9._-]+/g, '-');
+}
+
+async function captureEntry(entry, { timeoutMs, envOverrides }) {
+  if (entry.kind === 'remote') {
+    return captureSnapshotRemote(entry.url, { timeoutMs, headers: entry.headers ?? {} });
+  }
+  return captureSnapshot(entry.command, entry.args ?? [], {
+    timeoutMs,
+    env: { ...entry.env, ...envOverrides },
+  });
+}
+
+function parseBatchFlags(args, helpText) {
+  const opts = {
+    fromConfig: null,
+    baselinesDir: '.tooldrift',
+    format: 'text',
+    failOn: null,
+    configPath: null,
+    journalPath: null,
+    noJournal: false,
+    requireBaseline: false,
+    timeoutMs: 20_000,
+    env: {},
+  };
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(helpText);
+      opts.help = true;
+      return opts;
+    } else if (arg === '--from-config') {
+      opts.fromConfig = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--baselines') {
+      opts.baselinesDir = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--format') {
+      opts.format = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--fail-on') {
+      opts.failOn = parseFailOn(takeValue(args, i, arg));
+      i++;
+    } else if (arg === '--config') {
+      opts.configPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--journal') {
+      opts.journalPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--no-journal') {
+      opts.noJournal = true;
+    } else if (arg === '--require-baseline') {
+      opts.requireBaseline = true;
+    } else if (arg === '--timeout') {
+      opts.timeoutMs = Number(takeValue(args, i, arg));
+      i++;
+      if (!Number.isFinite(opts.timeoutMs) || opts.timeoutMs <= 0) throw new Error('--timeout must be a positive number of milliseconds');
+    } else if (arg === '--env') {
+      const pair = takeValue(args, i, arg);
+      i++;
+      const eq = pair.indexOf('=');
+      if (eq <= 0) throw new Error(`invalid --env "${pair}" (expected KEY=VALUE)`);
+      opts.env[pair.slice(0, eq)] = pair.slice(eq + 1);
+    } else if (arg.startsWith('--')) {
+      throw new Error(`unknown flag ${arg}`);
+    } else {
+      positional.push(arg);
+    }
+  }
+  if (!opts.fromConfig && positional[0]) opts.fromConfig = positional[0];
+  return opts;
+}
+
+async function appendBatchJournal(opts, entries) {
+  if (opts.noJournal || entries.length === 0) return;
+  const journalPath = opts.journalPath ?? join(opts.baselinesDir, 'journal.jsonl');
+  try {
+    await appendJournal(journalPath, entries);
+  } catch (err) {
+    console.error(`tooldrift: warning: could not write journal ${journalPath}: ${err.message}`);
+  }
+}
+
+async function checkConfigCommand(args) {
+  const opts = parseBatchFlags(args, COMMAND_HELP['check-config']);
+  if (opts.help) return 0;
+  if (!['text', 'json', 'markdown', 'sarif'].includes(opts.format)) {
+    throw new Error(`invalid --format "${opts.format}" (expected text|json|markdown|sarif)`);
+  }
+  if (!opts.fromConfig) throw new Error('check-config requires --from-config <agent-config.json>');
+
+  const agentConfig = await loadAgentConfigFile(opts.fromConfig);
+  if (agentConfig.servers.length === 0) throw new Error(`agent config ${opts.fromConfig} declares no servers`);
+
+  const suppressionConfig = await loadConfigForDiff(opts.configPath);
+  const effectiveFailOn = opts.failOn ?? suppressionConfig?.failOn ?? 'high';
+
+  const results = [];
+  const journalEntries = [];
+  let sawCaptureError = false;
+  let sawMissingBaseline = false;
+
+  for (const entry of agentConfig.servers) {
+    const baselinePath = join(opts.baselinesDir, `${safeBaselineName(entry.name)}.json`);
+    let current;
+    try {
+      current = await captureEntry(entry, { timeoutMs: opts.timeoutMs, envOverrides: opts.env });
+    } catch (err) {
+      sawCaptureError = true;
+      results.push({ name: entry.name, status: 'error', baseline: baselinePath, error: err.message });
+      continue;
+    }
+
+    let baseline = null;
+    try {
+      baseline = await loadSnapshotFile(baselinePath);
+    } catch {
+      baseline = null; // not written yet (or unreadable — treated as missing below)
+    }
+
+    if (!baseline) {
+      if (opts.requireBaseline) {
+        sawMissingBaseline = true;
+        results.push({ name: entry.name, status: 'missing-baseline', baseline: baselinePath, current });
+        continue;
+      }
+      await saveSnapshot(current, baselinePath);
+      results.push({ name: entry.name, status: 'new', baseline: baselinePath, current });
+      journalEntries.push(
+        makeJournalEntry({
+          command: 'check-config',
+          server: entry.name,
+          before: null,
+          after: current,
+          verdict: 'baseline-created',
+          findingsBySeverity: null,
+          total: 0,
+        }),
+      );
+      continue;
+    }
+
+    const { diff } = await withSuppressions(diffSnapshots(baseline, current), opts.configPath);
+    results.push({ name: entry.name, status: diff.summary.verdict, baseline: baselinePath, current, diff });
+    journalEntries.push(
+      makeJournalEntry({
+        command: 'check-config',
+        server: entry.name,
+        before: baseline,
+        after: current,
+        verdict: diff.summary.verdict,
+        findingsBySeverity: diff.summary.bySeverity,
+        total: diff.summary.total,
+      }),
+    );
+  }
+
+  await appendBatchJournal(opts, journalEntries);
+
+  const labelFor = (r) => ({ baseline: r.baseline, current: r.current?.command ?? '(captured)' });
+  if (opts.format === 'json') {
+    const payload = {
+      config: opts.fromConfig,
+      format: agentConfig.format,
+      baselinesDir: opts.baselinesDir,
+      servers: results.map((r) => ({
+        name: r.name,
+        status: r.status,
+        ...(r.error ? { error: r.error } : {}),
+        ...(r.diff ? { summary: r.diff.summary, findings: r.diff.findings, suppressedFindings: r.diff.suppressedFindings ?? [] } : {}),
+        ...(r.current
+          ? {
+              current: {
+                server: r.current.server,
+                tools: r.current.tools.length,
+                prompts: (r.current.prompts ?? []).length,
+                resources: (r.current.resources ?? []).length,
+                surfaceHash: r.current.surfaceHash,
+                contentHash: r.current.contentHash,
+              },
+            }
+          : {}),
+      })),
+    };
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+  } else if (opts.format === 'sarif') {
+    const items = results.filter((r) => r.diff).map((r) => ({ diff: r.diff, labels: labelFor(r) }));
+    process.stdout.write(renderSarifMulti(items));
+  } else if (opts.format === 'markdown') {
+    const lines = [`## tooldrift check-config — ${opts.fromConfig}`, ''];
+    for (const r of results) {
+      lines.push(`- **${r.name}**: ${r.status}${r.error ? ` — ${r.error}` : ''}`);
+    }
+    lines.push('');
+    for (const r of results) {
+      if (!r.diff) continue;
+      lines.push(render(r.diff, labelFor(r), 'markdown'));
+    }
+    process.stdout.write(lines.join('\n'));
+  } else {
+    const lines = [`tooldrift check-config — ${opts.fromConfig} (${agentConfig.servers.length} servers, format: ${agentConfig.format})`, ''];
+    for (const r of results) {
+      if (r.status === 'error') lines.push(`${r.name}: ERROR — ${r.error}`);
+      else if (r.status === 'new') lines.push(`${r.name}: NEW — baseline written to ${r.baseline}`);
+      else if (r.status === 'missing-baseline') lines.push(`${r.name}: MISSING BASELINE — ${r.baseline}`);
+      else {
+        const c = r.current;
+        lines.push(
+          `${r.name}: ${r.status.toUpperCase()} (${c.tools.length} tools, ${(c.prompts ?? []).length} prompts, ${(c.resources ?? []).length} resources; ${r.diff.summary.total} findings)`,
+        );
+      }
+    }
+    lines.push('');
+    for (const r of results) {
+      if (!r.diff) continue;
+      lines.push(render(r.diff, labelFor(r), 'text'));
+      lines.push('');
+    }
+    process.stdout.write(lines.join('\n'));
+  }
+
+  if (sawCaptureError) return 2;
+  if (sawMissingBaseline) return 1;
+  const anyFailing = results.some((r) => r.diff && exitCodeFor(r.diff, effectiveFailOn) === 1);
+  return anyFailing ? 1 : 0;
+}
+
+async function snapshotConfigCommand(args) {
+  const opts = parseBatchFlags(args, COMMAND_HELP['snapshot-config']);
+  if (opts.help) return 0;
+  if (!['text', 'json'].includes(opts.format)) {
+    throw new Error(`invalid --format "${opts.format}" for snapshot-config (expected text|json)`);
+  }
+  if (!opts.fromConfig) throw new Error('snapshot-config requires --from-config <agent-config.json>');
+
+  const agentConfig = await loadAgentConfigFile(opts.fromConfig);
+  if (agentConfig.servers.length === 0) throw new Error(`agent config ${opts.fromConfig} declares no servers`);
+
+  const results = [];
+  const journalEntries = [];
+  let sawError = false;
+  for (const entry of agentConfig.servers) {
+    const baselinePath = join(opts.baselinesDir, `${safeBaselineName(entry.name)}.json`);
+    try {
+      const current = await captureEntry(entry, { timeoutMs: opts.timeoutMs, envOverrides: opts.env });
+      await saveSnapshot(current, baselinePath);
+      results.push({ name: entry.name, status: 'snapshot', baseline: baselinePath, current });
+      journalEntries.push(
+        makeJournalEntry({
+          command: 'snapshot-config',
+          server: entry.name,
+          before: null,
+          after: current,
+          verdict: 'baseline',
+          findingsBySeverity: null,
+          total: 0,
+        }),
+      );
+    } catch (err) {
+      sawError = true;
+      results.push({ name: entry.name, status: 'error', baseline: baselinePath, error: err.message });
+    }
+  }
+  await appendBatchJournal(opts, journalEntries);
+
+  if (opts.format === 'json') {
+    process.stdout.write(`${JSON.stringify({ config: opts.fromConfig, baselinesDir: opts.baselinesDir, servers: results.map((r) => ({ name: r.name, status: r.status, baseline: r.baseline, ...(r.error ? { error: r.error } : {}) })) }, null, 2)}\n`);
+  } else {
+    const lines = [`tooldrift snapshot-config — ${opts.fromConfig} (${agentConfig.servers.length} servers)`, ''];
+    for (const r of results) {
+      if (r.status === 'error') lines.push(`${r.name}: ERROR — ${r.error}`);
+      else lines.push(`${r.name}: wrote ${r.baseline} (${r.current.tools.length} tools, ${(r.current.prompts ?? []).length} prompts, ${(r.current.resources ?? []).length} resources)`);
+    }
+    process.stdout.write(`${lines.join('\n')}\n`);
+  }
+  return sawError ? 2 : 0;
+}
+
+async function historyCommand(args) {
+  let journalPath = DEFAULT_JOURNAL_PATH;
+  let format = 'text';
+  let limit = null;
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(COMMAND_HELP.history);
+      return 0;
+    } else if (arg === '--journal') {
+      journalPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--format') {
+      format = takeValue(args, i, arg);
+      i++;
+      if (!['text', 'json'].includes(format)) throw new Error(`invalid --format "${format}" (expected text|json)`);
+    } else if (arg === '--limit') {
+      limit = Number(takeValue(args, i, arg));
+      i++;
+      if (!Number.isInteger(limit) || limit <= 0) throw new Error('--limit must be a positive integer');
+    } else if (arg.startsWith('--')) {
+      throw new Error(`unknown flag ${arg}`);
+    } else {
+      positional.push(arg);
+    }
+  }
+  if (positional[0]) journalPath = positional[0];
+
+  const entries = await readJournal(journalPath);
+  const shown = limit ? entries.slice(-limit) : entries;
+  if (format === 'json') {
+    process.stdout.write(`${JSON.stringify({ journal: journalPath, entries: shown }, null, 2)}\n`);
+  } else {
+    process.stdout.write(renderHistoryText(shown));
+  }
+  return 0;
+}
+
 export async function main(argv) {
   try {
     if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') {
@@ -696,6 +1105,12 @@ export async function main(argv) {
         return await importCanaryCommand(rest);
       case 'render':
         return await renderCommand(rest);
+      case 'check-config':
+        return await checkConfigCommand(rest);
+      case 'snapshot-config':
+        return await snapshotConfigCommand(rest);
+      case 'history':
+        return await historyCommand(rest);
       case 'verify':
         // Friendly alias behaviour is deliberately NOT provided: verify
         // implies a yes/no hash check, which is canary's job. Point there.
@@ -703,7 +1118,7 @@ export async function main(argv) {
           '"verify" is not a tooldrift command — for a binary surface-hash check use `canary verify`; `tooldrift check` explains the drift semantically',
         );
       default:
-        throw new Error(`unknown command "${command}" (expected snapshot, diff, check, accept, policy, render, or import-canary)`);
+        throw new Error(`unknown command "${command}" (expected snapshot, diff, check, check-config, snapshot-config, accept, policy, render, import-canary, or history)`);
     }
   } catch (err) {
     console.error(`tooldrift: error: ${err.message}`);

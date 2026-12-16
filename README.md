@@ -107,6 +107,9 @@ tooldrift policy --baseline baseline.json --current nightly.json --out .firewall
 | `policy` | Generate a toolwall policy from a snapshot pair or a JSON diff |
 | `render` | Re-render a JSON diff as text/JSON/Markdown/SARIF without re-capturing |
 | `import-canary` | Seed a baseline from a canary surface dump |
+| `check-config` | Capture + diff **every** server in an agent MCP config (one report each) |
+| `snapshot-config` | (Re)write baselines for every server in an agent MCP config |
+| `history` | Show the drift journal (every recorded check, oldest first) |
 
 ### Options
 
@@ -166,6 +169,34 @@ on unsafe drift (needs `permissions: issues: write`). A ready-to-copy
 scheduled workflow lives in [examples/drift-watch.yml](examples/drift-watch.yml).
 The action dogfoods itself in this repo's suite (see `toolwall`'s
 `tooldrift.yml`).
+
+## Agent configs & the journal
+
+Your servers already live in your agent's config file. `check-config` reads
+it — Claude Desktop/Code/Cursor (`mcpServers`), VS Code (`servers`, JSONC
+tolerant), OpenCode (`mcp`, local argv or remote URL) — captures every
+server, and diffs each against `<baselines>/<name>.json`:
+
+```bash
+tooldrift check-config --from-config ~/.claude.json --baselines .tooldrift/
+tooldrift snapshot-config --from-config ~/.claude.json --baselines .tooldrift/
+```
+
+Missing baselines are written and reported as `NEW` on first run (use
+`--require-baseline` to fail instead). `${env:VAR}` and `${workspaceFolder}`
+templates in configs are substituted. Formats: text, JSON, Markdown, SARIF
+(one run per server). Capture errors exit `2`; drift at/above `--fail-on`
+exits `1`, exactly like `check`.
+
+Every batch run (and `check --journal <path>`) appends to a JSONL **drift
+journal** — `<baselines>/journal.jsonl` by default — recording hashes,
+verdicts and finding counts per server. `tooldrift history` renders the
+audit trail back:
+
+```bash
+tooldrift history                                  # .tooldrift/journal.jsonl
+tooldrift history --journal .tooldrift/journal.jsonl --format json --limit 20
+```
 
 ## Suppressions
 
@@ -328,7 +359,7 @@ Zero runtime dependencies. Layout:
 ```
 bin/tooldrift.js     entrypoint
 action.yml           GitHub Action (composite)
-src/cli.js           snapshot | diff | check | accept | policy | render | import-canary
+src/cli.js           snapshot | diff | check | check-config | snapshot-config | accept | policy | render | import-canary | history
 src/mcp-client.js    MCP stdio client + shared collectSnapshot (tools/prompts, paginated)
 src/remote-client.js streamable-HTTP and legacy-SSE clients
 src/snapshot.js      normalisation, stable stringify, surface/content hashes
@@ -338,6 +369,8 @@ src/classify.js      added-text patterns (model-directed, concealment, exfiltrat
 src/config.js        .tooldriftrc.json suppressions
 src/integrations.js  canary import, toolwall policy generation
 src/report.js        text / JSON / Markdown / SARIF renderers
+src/agent-config.js  Claude/Cursor/VS Code/OpenCode config parsing
+src/journal.js       append-only JSONL drift journal + history rendering
 fixtures/            clean + poisoned stdio servers, HTTP/SSE server, baseline snapshot
 corpus/              real-world server baselines + scripts/corpus.mjs runner
 docs/publishing.md   npm trusted-publishing setup
@@ -352,7 +385,7 @@ long-lived token). One-time setup lives in [docs/publishing.md](docs/publishing.
 
 ## Roadmap
 
-- `--watch` mode: re-check on an interval, notify on first unsafe drift
+- `--watch` mode: poll configured servers locally, notify on first unsafe drift
 - Signed baselines / approval provenance beyond the `approval` stamp
 
 ## License

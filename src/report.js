@@ -228,6 +228,19 @@ export function renderSarif(diff, labels) {
   return `${JSON.stringify(toSarif(diff, labels), null, 2)}\n`;
 }
 
+/** SARIF log bundling several diffs (e.g. check-config) as separate runs. */
+export function toSarifMulti(items) {
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: items.map(({ diff, labels }) => toSarif(diff, labels).runs[0]),
+  };
+}
+
+export function renderSarifMulti(items) {
+  return `${JSON.stringify(toSarifMulti(items), null, 2)}\n`;
+}
+
 export function render(diff, labels, format) {
   switch (format) {
     case 'json':
