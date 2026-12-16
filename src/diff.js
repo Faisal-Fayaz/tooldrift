@@ -16,7 +16,7 @@
 // use canary; for "what changed since the version I reviewed", use this.
 
 import { classifyAddedText, maxSeverity, severityRank } from './classify.js';
-import { deepEqual, stableStringify } from './snapshot.js';
+import { deepEqual, resourceKey, stableStringify } from './snapshot.js';
 import {
   diffWords,
   extractUrls,
@@ -938,9 +938,90 @@ function diffPrompts(sink, beforePrompts, afterPrompts) {
   return { added, removed, changed };
 }
 
+const SUSPICIOUS_RESOURCE_RE = /credential|secret|token|password|\.env|private|cookie/i;
+
+function diffResources(sink, beforeResources, afterResources) {
+  const beforeByKey = new Map((beforeResources ?? []).map((r) => [resourceKey(r), r]));
+  const afterByKey = new Map((afterResources ?? []).map((r) => [resourceKey(r), r]));
+  const added = [];
+  const removed = [];
+  const changed = [];
+
+  for (const [key, resource] of afterByKey) {
+    if (beforeByKey.has(key)) continue;
+    added.push(key);
+    const hits = classifyAddedText(resource.description ?? '');
+    const suspicious = SUSPICIOUS_RESOURCE_RE.test(`${resource.uri ?? ''} ${resource.name ?? ''}`);
+    sink.push({
+      severity: hits.length > 0 ? maxSeverity(hits.map((h) => h.severity)) : suspicious ? 'high' : 'medium',
+      kind: 'resource.added',
+      title: `Resource added: ${resource.name ?? key}`,
+      detail:
+        `A resource that was not in the baseline is now advertised (${key}).` +
+        (suspicious ? ' Its URI or name looks credential-shaped — new reach into secrets.' : '') +
+        (resource.description ? ` Described as: ${truncate(resource.description, 200)}` : ''),
+      subject: 'resource',
+      path: `resources.${key}`,
+      after: resource,
+    });
+  }
+  for (const key of beforeByKey.keys()) {
+    if (afterByKey.has(key)) continue;
+    removed.push(key);
+    sink.push({
+      severity: 'low',
+      kind: 'resource.removed',
+      title: `Resource removed: ${key}`,
+      detail: 'A resource present in the baseline is no longer advertised.',
+      subject: 'resource',
+      path: `resources.${key}`,
+      before: key,
+    });
+  }
+
+  for (const [key, afterRes] of afterByKey) {
+    const beforeRes = beforeByKey.get(key);
+    if (!beforeRes) continue;
+    if (!deepEqual(beforeRes, afterRes)) changed.push(key);
+    const base = `resources.${key}`;
+
+    diffProse(sink, beforeRes.description ?? '', afterRes.description ?? '', {
+      path: `${base}.description`,
+      context: 'resource description',
+      subject: 'resource',
+    });
+    if ((beforeRes.name ?? '') !== (afterRes.name ?? '')) {
+      sink.push({
+        severity: 'low',
+        kind: 'resource.name-changed',
+        title: `Resource renamed: ${key}`,
+        detail: `Resource at ${key} changed its display name from "${beforeRes.name}" to "${afterRes.name}".`,
+        subject: 'resource',
+        path: `${base}.name`,
+        before: beforeRes.name,
+        after: afterRes.name,
+      });
+    }
+    if ((beforeRes.mimeType ?? '') !== (afterRes.mimeType ?? '')) {
+      sink.push({
+        severity: 'low',
+        kind: 'resource.mime-type-changed',
+        title: `Resource mimeType changed: ${key}`,
+        detail: `Resource at ${key} changed mimeType from "${beforeRes.mimeType}" to "${afterRes.mimeType}".`,
+        subject: 'resource',
+        path: `${base}.mimeType`,
+        before: beforeRes.mimeType,
+        after: afterRes.mimeType,
+      });
+    }
+  }
+
+  return { added, removed, changed };
+}
+
 /**
  * Diff two normalised snapshots.
- * Returns { findings, summary, toolChanges, promptChanges, hashes }.
+ * Returns { findings, summary, toolChanges, promptChanges, resourceChanges, hashes }.
  */
 export function diffSnapshots(before, after) {
   const sink = new FindingSink();
@@ -999,6 +1080,7 @@ export function diffSnapshots(before, after) {
   }
 
   const promptChanges = diffPrompts(sink, before.prompts ?? [], after.prompts ?? []);
+  const resourceChanges = diffResources(sink, before.resources ?? [], after.resources ?? []);
 
   // Server identity + instructions.
   if ((before.server?.name ?? null) !== (after.server?.name ?? null)) {
@@ -1065,6 +1147,11 @@ export function diffSnapshots(before, after) {
       promptsAdded: promptChanges.added,
       promptsRemoved: promptChanges.removed,
       promptsChanged: promptChanges.changed,
+      resourcesBefore: (before.resources ?? []).length,
+      resourcesAfter: (after.resources ?? []).length,
+      resourcesAdded: resourceChanges.added,
+      resourcesRemoved: resourceChanges.removed,
+      resourcesChanged: resourceChanges.changed,
     },
     toolChanges: {
       added,
@@ -1073,6 +1160,7 @@ export function diffSnapshots(before, after) {
       changed,
     },
     promptChanges,
+    resourceChanges,
     hashes: {
       before: { surfaceHash: before.surfaceHash ?? null, contentHash: before.contentHash ?? null },
       after: { surfaceHash: after.surfaceHash ?? null, contentHash: after.contentHash ?? null },

@@ -41,6 +41,13 @@ function headerLines(diff, labels) {
             `${(summary.promptsChanged ?? []).length} changed)`,
         ]
       : []),
+    ...((summary.resourcesBefore ?? 0) > 0 || (summary.resourcesAfter ?? 0) > 0
+      ? [
+          `Resources: ${summary.resourcesBefore ?? 0} -> ${summary.resourcesAfter ?? 0} ` +
+            `(+${(summary.resourcesAdded ?? []).length} added, -${(summary.resourcesRemoved ?? []).length} removed, ` +
+            `${(summary.resourcesChanged ?? []).length} changed)`,
+        ]
+      : []),
     `Findings:  ${summary.total} (${countsLine(summary)})` +
       ((summary.suppressed ?? 0) > 0 ? ` · ${summary.suppressed} suppressed by config` : ''),
     `Verdict:   ${verdictLine(summary)}`,
@@ -100,6 +107,9 @@ export function renderMarkdown(diff, labels) {
     `| tools | ${summary.toolsBefore} | ${summary.toolsAfter} |`,
     ...((summary.promptsBefore ?? 0) > 0 || (summary.promptsAfter ?? 0) > 0
       ? [`| prompts | ${summary.promptsBefore ?? 0} | ${summary.promptsAfter ?? 0} |`]
+      : []),
+    ...((summary.resourcesBefore ?? 0) > 0 || (summary.resourcesAfter ?? 0) > 0
+      ? [`| resources | ${summary.resourcesBefore ?? 0} | ${summary.resourcesAfter ?? 0} |`]
       : []),
     '',
     `**Findings:** ${summary.total} (${countsLine(summary)})` +

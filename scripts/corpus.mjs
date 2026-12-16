@@ -24,7 +24,7 @@ const manifestPath = join(root, 'corpus', 'servers.json');
 const snapshotsDir = join(root, 'corpus', 'snapshots');
 
 function parseArgs(argv) {
-  const opts = { mode: 'check', out: null, failOn: 'high', timeout: 90_000 };
+  const opts = { mode: 'check', out: null, failOn: 'high', timeout: 180_000 };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--capture') opts.mode = 'capture';

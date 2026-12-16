@@ -75,6 +75,33 @@ function extractPrompts(input, meta = {}) {
   return prompts;
 }
 
+/** The parts of a resource that make up its surface (everything but prose). */
+export function resourceSurfaceProjection(resource) {
+  const out = {};
+  for (const key of ['uri', 'name', 'mimeType']) {
+    if (resource[key] !== undefined) out[key] = resource[key];
+  }
+  return out;
+}
+
+export function resourceKey(resource) {
+  return resource?.uri ?? resource?.name ?? '';
+}
+
+function extractResources(input, meta = {}) {
+  const raw =
+    meta.resources ?? input?.resources ?? input?.result?.resources ?? input?.surface?.resources ?? [];
+  if (!Array.isArray(raw)) return [];
+  const resources = raw.map((resource, i) => {
+    if (!resource || typeof resource !== 'object' || (!resource.uri && !resource.name)) {
+      throw new TypeError(`resource at index ${i} needs at least a "uri" or a "name"`);
+    }
+    return sortDeep(resource);
+  });
+  resources.sort((a, b) => resourceKey(a).localeCompare(resourceKey(b)));
+  return resources;
+}
+
 function extractTools(input) {
   if (Array.isArray(input)) return input;
   if (Array.isArray(input?.tools)) return input.tools;
@@ -110,15 +137,17 @@ export function normalizeSnapshot(input, meta = {}) {
   };
 
   const prompts = extractPrompts(input, meta);
+  const resources = extractResources(input, meta);
   const approval = meta.approval ?? input?.approval ?? null;
 
   const surfaceHash = sha256(
     stableStringify({
       tools: tools.map(surfaceProjection),
       prompts: prompts.map(promptSurfaceProjection),
+      resources: resources.map(resourceSurfaceProjection),
     }),
   );
-  const contentHash = sha256(stableStringify({ server, instructions, tools, prompts }));
+  const contentHash = sha256(stableStringify({ server, instructions, tools, prompts, resources }));
 
   return {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
@@ -129,6 +158,7 @@ export function normalizeSnapshot(input, meta = {}) {
     instructions,
     tools,
     prompts,
+    resources,
     approval: approval ? sortDeep(approval) : null,
     surfaceHash,
     contentHash,

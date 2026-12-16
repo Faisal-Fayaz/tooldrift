@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:04:30.568Z",
+  "capturedAt": "2026-12-16T13:30:26.500Z",
   "command": "npx -y @modelcontextprotocol/server-sequential-thinking",
   "server": {
     "name": "sequential-thinking-server",
@@ -119,7 +119,8 @@
     }
   ],
   "prompts": [],
+  "resources": [],
   "approval": null,
-  "surfaceHash": "069926042a4f6ecc145a4d29dd219ea42c9fd78e3926e48ac55b818129a7a50d",
-  "contentHash": "84305dd73346c61ae674c2d1846b3f854f231f354a87f5cb7856bdf86dc401a4"
+  "surfaceHash": "38f5c7a7f91558f2d0cdb4ee3ae42fc7a5deeec9d241ffe0b885c3b3c6a498de",
+  "contentHash": "383d366688c82752d01ac07d1a8c0a7d83db8f3bddb228e464fa6f0f142304e8"
 }

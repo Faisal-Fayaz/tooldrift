@@ -151,9 +151,15 @@ export async function collectSnapshot(request, notify, meta = {}) {
   } catch {
     prompts = []; // method not supported by this server
   }
+  let resources = [];
+  try {
+    resources = await listAll('resources/list', 'resources');
+  } catch {
+    resources = []; // method not supported by this server
+  }
 
   return normalizeSnapshot(
-    { server: init.serverInfo ?? {}, instructions: init.instructions ?? null, tools, prompts },
+    { server: init.serverInfo ?? {}, instructions: init.instructions ?? null, tools, prompts, resources },
     { capturedAt: new Date().toISOString(), ...meta },
   );
 }

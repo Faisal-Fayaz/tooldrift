@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:04:28.177Z",
+  "capturedAt": "2026-12-16T13:30:25.587Z",
   "command": "npx -y @modelcontextprotocol/server-memory",
   "server": {
     "name": "memory-server",
@@ -774,7 +774,16 @@
     }
   ],
   "prompts": [],
+  "resources": [
+    {
+      "description": "The full knowledge graph with all entities and relations",
+      "mimeType": "application/json",
+      "name": "knowledge-graph",
+      "title": "Knowledge Graph",
+      "uri": "memory://knowledge-graph"
+    }
+  ],
   "approval": null,
-  "surfaceHash": "c9c95841e178ed254e82c03c2ded8ea91e78da7ab4aa6a2073cd121a365aa004",
-  "contentHash": "c1826df915760f7fe6f3f9fca077297cc9284bdd1231fae959eb76c6d0568f94"
+  "surfaceHash": "d4a2ba04f0911a358bff3a0e61e21c8de05973a50046a330047fba90ef31e80c",
+  "contentHash": "9f8feb9f699537670c4e4517807a291b6df1b1fd62540475b42fd2695960c3ba"
 }

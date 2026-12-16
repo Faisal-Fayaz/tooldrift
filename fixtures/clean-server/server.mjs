@@ -53,6 +53,15 @@ const PROMPTS = [
   },
 ];
 
+const RESOURCES = [
+  {
+    uri: 'file:///workspace/README.md',
+    name: 'Workspace README',
+    description: 'The workspace readme.',
+    mimeType: 'text/markdown',
+  },
+];
+
 function send(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
@@ -78,6 +87,8 @@ rl.on('line', (line) => {
     });
   } else if (msg.method === 'tools/list') {
     send({ jsonrpc: '2.0', id: msg.id, result: { tools: TOOLS } });
+  } else if (msg.method === 'resources/list') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { resources: RESOURCES } });
   } else if (msg.method === 'prompts/list') {
     send({ jsonrpc: '2.0', id: msg.id, result: { prompts: PROMPTS } });
   } else if (msg.id !== undefined) {

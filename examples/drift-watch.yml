@@ -1,0 +1,38 @@
+# Example: scheduled drift watch.
+# Copy to .github/workflows/drift-watch.yml in the repo that owns the
+# baseline, then replace server-command (or url) with your server.
+#
+# Daily, tooldrift captures the server's *current* surface and diffs it
+# against your committed baseline. Unsafe drift opens (or updates) a single
+# "[tooldrift] Unsafe drift detected" issue with the full classified report.
+# Review the issue, then run `tooldrift accept` locally and commit the new
+# baseline to close the loop.
+
+name: drift watch
+
+on:
+  schedule:
+    - cron: '23 7 * * *' # daily 07:23 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Faisal-Fayaz/tooldrift@v0
+        with:
+          # --- replace with your server ---
+          server-command: "npx -y some-mcp-server"
+          # url: "https://your-host.example.com/mcp"
+          # --------------------------------
+          baseline: .tooldrift/baseline.json
+          fail-on: "never"          # the issue is the signal; the job stays green
+          report-format: markdown
+          report-out: drift-report.md
+          issue-on-drift: "true"
+          comment-on-pr: "false"

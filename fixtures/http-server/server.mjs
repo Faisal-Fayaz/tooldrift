@@ -28,6 +28,15 @@ const PROMPTS = [
   },
 ];
 
+const RESOURCES = [
+  {
+    uri: 'file:///workspace/README.md',
+    name: 'Workspace README',
+    description: 'The workspace readme.',
+    mimeType: 'text/markdown',
+  },
+];
+
 function handleRpc(msg) {
   switch (msg.method) {
     case 'initialize':
@@ -41,6 +50,8 @@ function handleRpc(msg) {
       return { tools: TOOLS };
     case 'prompts/list':
       return { prompts: PROMPTS };
+    case 'resources/list':
+      return { resources: RESOURCES };
     default:
       return { __error: { code: -32601, message: `method not found: ${msg.method}` } };
   }

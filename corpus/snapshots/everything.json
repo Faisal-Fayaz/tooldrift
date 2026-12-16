@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:04:23.163Z",
+  "capturedAt": "2026-12-16T13:30:23.697Z",
   "command": "npx -y @modelcontextprotocol/server-everything",
   "server": {
     "name": "mcp-servers/everything",
@@ -886,7 +886,202 @@
       "title": "Simple Prompt"
     }
   ],
+  "resources": [
+    {
+      "description": "A resource collection: one read returns every item in the catalog as a separate content, each under its own demo://resource/collection/item/{itemId} URI.",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "application/json",
+      "name": "summer-specials",
+      "title": "Summer Specials Collection",
+      "uri": "demo://resource/collection/summer-specials"
+    },
+    {
+      "description": "Static document file exposed from /docs: architecture.md",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "text/markdown",
+      "name": "architecture.md",
+      "uri": "demo://resource/static/document/architecture.md"
+    },
+    {
+      "description": "Static document file exposed from /docs: extension.md",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "text/markdown",
+      "name": "extension.md",
+      "uri": "demo://resource/static/document/extension.md"
+    },
+    {
+      "description": "Static document file exposed from /docs: features.md",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "text/markdown",
+      "name": "features.md",
+      "uri": "demo://resource/static/document/features.md"
+    },
+    {
+      "description": "Static document file exposed from /docs: how-it-works.md",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "text/markdown",
+      "name": "how-it-works.md",
+      "uri": "demo://resource/static/document/how-it-works.md"
+    },
+    {
+      "description": "Static document file exposed from /docs: instructions.md",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "text/markdown",
+      "name": "instructions.md",
+      "uri": "demo://resource/static/document/instructions.md"
+    },
+    {
+      "description": "Static document file exposed from /docs: startup.md",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "text/markdown",
+      "name": "startup.md",
+      "uri": "demo://resource/static/document/startup.md"
+    },
+    {
+      "description": "Static document file exposed from /docs: structure.md",
+      "icons": [
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxRjI5MzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "light"
+        },
+        {
+          "mimeType": "image/svg+xml",
+          "sizes": [
+            "any"
+          ],
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGOUZBRkIiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNiAzaDhsNCA0djE0SDZ6Ii8+PHBhdGggZD0iTTE0IDN2NGg0TTkgMTJoNk05IDE2aDYiLz48L3N2Zz4=",
+          "theme": "dark"
+        }
+      ],
+      "mimeType": "text/markdown",
+      "name": "structure.md",
+      "uri": "demo://resource/static/document/structure.md"
+    }
+  ],
   "approval": null,
-  "surfaceHash": "b9baabd73d59a4357da9c8a057113c60d611bd5c8256e3f13940ead3de4a89e7",
-  "contentHash": "501fed3cddef2ec6b4e98efcd74dde8a4492dc63561f6293d7536122ec7df7b9"
+  "surfaceHash": "7b177f4014ee58a3b675a54546ccec44360672c6f8de9c3ccae7e3274c460f45",
+  "contentHash": "a346152038a1146e82bfb25127b353a8f2ef3ff83e0be29bbd59ee41b95cf46d"
 }

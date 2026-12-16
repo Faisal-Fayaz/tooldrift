@@ -25,6 +25,24 @@
       "package": "@modelcontextprotocol/server-sequential-thinking",
       "command": ["npx", "-y", "@modelcontextprotocol/server-sequential-thinking"],
       "note": "Official sequential-thinking server."
+    },
+    {
+      "name": "time",
+      "package": "mcp-server-time",
+      "command": ["uvx", "mcp-server-time"],
+      "note": "Official Python time server (PyPI), via uvx."
+    },
+    {
+      "name": "fetch",
+      "package": "mcp-server-fetch",
+      "command": ["uvx", "mcp-server-fetch"],
+      "note": "Official Python fetch server (PyPI), via uvx. One tool, one prompt."
+    },
+    {
+      "name": "git",
+      "package": "mcp-server-git",
+      "command": ["uvx", "mcp-server-git", "--repository", "."],
+      "note": "Official Python git server (PyPI), via uvx, rooted at the checkout."
     }
   ]
 }

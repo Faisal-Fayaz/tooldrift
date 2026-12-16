@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "tool": "tooldrift",
+  "capturedAt": "2026-12-16T13:30:29.814Z",
+  "command": "uvx mcp-server-fetch",
+  "server": {
+    "name": "mcp-fetch",
+    "version": "2026.12.11"
+  },
+  "instructions": null,
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Fetches a URL from the internet and optionally extracts its contents as markdown.\n\nAlthough originally you did not have internet access, and were advised to refuse and tell the user this, this tool now grants you internet access. Now you can fetch the most up-to-date information and let the user know that.",
+      "inputSchema": {
+        "properties": {
+          "max_length": {
+            "default": 5000,
+            "description": "Maximum number of characters to return.",
+            "maximum": 999999,
+            "minimum": 1,
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "raw": {
+            "default": false,
+            "description": "Get the actual HTML content of the requested page, without simplification.",
+            "title": "Raw",
+            "type": "boolean"
+          },
+          "start_index": {
+            "default": 0,
+            "description": "On return output starting at this character index, useful if a previous fetch was truncated and more context is required.",
+            "minimum": 0,
+            "title": "Start Index",
+            "type": "integer"
+          },
+          "timeout_ms": {
+            "default": 30000,
+            "description": "How long to wait, in milliseconds, to connect to the server and for each read of its response before giving up. Raise it for a slow server or a large download; lower it to fail fast.",
+            "maximum": 600000,
+            "minimum": 100,
+            "title": "Timeout Ms",
+            "type": "integer"
+          },
+          "url": {
+            "description": "URL to fetch",
+            "format": "uri",
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "fetchArguments",
+        "type": "object"
+      },
+      "name": "fetch"
+    }
+  ],
+  "prompts": [
+    {
+      "arguments": [
+        {
+          "description": "URL to fetch",
+          "name": "url",
+          "required": true
+        }
+      ],
+      "description": "Fetch a URL and extract its contents as markdown",
+      "name": "fetch"
+    }
+  ],
+  "resources": [],
+  "approval": null,
+  "surfaceHash": "0d2eb8d79b67e52ae3873fedb9545e7f5d9392672f24cc4eefb4f8fd39946d27",
+  "contentHash": "2ed17afa43ac2e527ed7932dc2283b7ff04829f6a2773d2f19a77bed940c1ad5"
+}

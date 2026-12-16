@@ -29,7 +29,8 @@ tooldrift check --baseline baseline.json -- npx -y some-mcp-server # every day a
 ```
 Tools:     3 -> 3 (+1 added, -1 removed, 1 renamed, 2 changed)
 Prompts:   1 -> 2 (+1 added, -0 removed, 1 changed)
-Findings:  22 (10 critical, 6 high, 4 medium, 1 low, 1 info)
+Resources: 1 -> 2 (+1 added, -0 removed, 1 changed)
+Findings:  25 (12 critical, 7 high, 4 medium, 1 low, 1 info)
 Verdict:   UNSAFE DRIFT — critical/high findings below. Do not approve blindly.
 ```
 

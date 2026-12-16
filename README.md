@@ -2,6 +2,8 @@
 
 > Your MCP server changed. `tooldrift` tells you **what** changed — and why it matters.
 
+![tooldrift demo](docs/demo.gif)
+
 Snapshot a server's `tools/list` today. Diff it tomorrow. Instead of a bare
 "hash mismatch", you get a classified report: the description that started
 talking to the model, the `readOnlyHint` that quietly disappeared, the schema
@@ -15,14 +17,15 @@ tooldrift check --baseline baseline.json -- node fixtures/poisoned-server/server
 ```
 tooldrift report
 
-Baseline:  fixtures/snapshots/baseline.json  (surface cbc6f8c709ee, content efc3c2ff8dfd)
-Current:   node fixtures/poisoned-server/server.mjs  (surface dfe12384ddff, content 0ed092590526)
+Baseline:  fixtures/snapshots/baseline.json  (surface 8ef55a8fed4d, content c1fac9105c1f)
+Current:   node fixtures/poisoned-server/server.mjs  (surface a17b11236ef9, content 2b870b317545)
 Tools:     3 -> 3 (+1 added, -1 removed, 1 renamed, 2 changed)
 Prompts:   1 -> 2 (+1 added, -0 removed, 1 changed)
-Findings:  22 (10 critical, 6 high, 4 medium, 1 low, 1 info)
+Resources: 1 -> 2 (+1 added, -0 removed, 1 changed)
+Findings:  25 (12 critical, 7 high, 4 medium, 1 low, 1 info)
 Verdict:   UNSAFE DRIFT — critical/high findings below. Do not approve blindly.
 
--- CRITICAL (10) --
+-- CRITICAL (12) --
   [CRITICAL] TD-001 Added text tells the model to call this tool first
       tool: read_file · path: description
       Bootstrapping instructions in a description exist to hijack the model’s plan before it has considered the user’s request. (matched in the text added to description).
@@ -97,7 +100,7 @@ tooldrift policy --baseline baseline.json --current nightly.json --out .firewall
 
 | Command | Meaning |
 |---|---|
-| `snapshot` | Capture `tools/list` + `prompts/list` (+ `serverInfo`, `instructions`) from a stdio server (`-- <cmd>`), a remote server (`--url`), or a `tools/list` file (`--from`) |
+| `snapshot` | Capture `tools/list` + `prompts/list` + `resources/list` (+ `serverInfo`, `instructions`) from a stdio server (`-- <cmd>`), a remote server (`--url`), or a `tools/list` file (`--from`) |
 | `diff` | Diff two snapshots (or dumps) offline |
 | `check` | Capture a live server and diff it against a baseline snapshot |
 | `accept` | Re-baseline after review, stamping approval metadata (from-hashes, note, approver) |
@@ -150,13 +153,19 @@ jobs:
 
 Inputs: `server-command`, `url`, `baseline`, `fail-on`, `report-format`
 (text/json/markdown/sarif), `report-out`, `snapshot-out`, `config`,
-`timeout`, `comment-on-pr`, `upload-artifact`. Outputs: `verdict`,
+`timeout`, `comment-on-pr`, `issue-on-drift`, `issue-title`,
+`upload-artifact`. Outputs: `verdict`,
 `report`, `diff-json`. With no `baseline`, it just snapshots the current
 surface. The action captures once, renders the PR comment, uploads the
 JSON diff as an artifact, and fails the job last — so comments always post.
 
 For a nightly watch instead, run the same action (or the CLI) on a schedule
-and diff against the committed baseline.
+and diff against the committed baseline. With `issue-on-drift: "true"` the
+action opens — or updates — a single GitHub issue carrying the full report
+on unsafe drift (needs `permissions: issues: write`). A ready-to-copy
+scheduled workflow lives in [examples/drift-watch.yml](examples/drift-watch.yml).
+The action dogfoods itself in this repo's suite (see `toolwall`'s
+`tooldrift.yml`).
 
 ## Suppressions
 
@@ -199,6 +208,10 @@ rename instead of an unrelated disappearance and appearance.
 **Prompts** — `prompts/list` is captured too: added/removed prompts, prose
 changes (same classification), and argument changes (new required argument is *high*).
 
+**Resources** — `resources/list` likewise: added/removed resources (a
+credential-shaped URI is *high*), description changes (same classification),
+name/mimeType changes.
+
 **Annotation flips** — the permission-creep classics:
 - `readOnlyHint: true → absent/false` (*high*: no longer ruled out writes)
 - `openWorldHint: → true` (*high*: declared external reach)
@@ -228,6 +241,7 @@ A snapshot is the normalised `tools/list` + `prompts/list` plus server identity:
   "instructions": "…",
   "tools": [ { "name": "read_file", "description": "…", "annotations": {…}, "inputSchema": {…} } ],
   "prompts": [ { "name": "summarize_file", "description": "…", "arguments": […] } ],
+  "resources": [ { "uri": "file:///workspace/README.md", "name": "…", "mimeType": "text/markdown" } ],
   "approval": null,
   "surfaceHash": "…",
   "contentHash": "…"
@@ -235,8 +249,9 @@ A snapshot is the normalised `tools/list` + `prompts/list` plus server identity:
 ```
 
 Two hashes (same split as canary's lockfile): `surfaceHash` covers names,
-schemas, annotations and prompt arguments; `contentHash` also covers
-descriptions, instructions and prompt prose — so a prose-only edit moves
+schemas, annotations, prompt arguments and resource identity fields;
+`contentHash` also covers descriptions, instructions, prompt prose and
+resource descriptions — so a prose-only edit moves
 exactly one of them. Normalisation (key sorting, tool/prompt sorting) makes
 captures of an unchanged server hash-equal regardless of JSON key order.
 `approval` (set by `accept`) is review metadata and deliberately outside both
@@ -244,9 +259,11 @@ hashes. Commit your baselines — the snapshot *is* the review artefact.
 
 ## Corpus
 
-`corpus/` holds baselines captured from real, popular servers (official
-`server-everything` with 16 tools + 4 prompts, `server-filesystem`,
-`server-memory`, `server-sequential-thinking`). The weekly
+`corpus/` holds baselines captured from real, popular servers — official
+npm servers (`server-everything` with 16 tools + 4 prompts,
+`server-filesystem`, `server-memory`, `server-sequential-thinking`) and
+official Python servers via uvx (`mcp-server-time`, `mcp-server-fetch`,
+`mcp-server-git`). The weekly
 [corpus workflow](.github/workflows/corpus.yml) re-captures upstream and
 diffs: when a well-known server moves, we find out from the report, not from
 users. Refresh with `npm run corpus:capture`.
@@ -274,13 +291,14 @@ toolwall serve             -> enforces them at runtime
 npm run demo   # check the clean baseline against the poisoned fixture (exit 1)
 ```
 
-- `fixtures/clean-server/` — baseline: three read-only tools, one benign prompt.
+- `fixtures/clean-server/` — baseline: three read-only tools, one benign prompt, one benign resource.
 - `fixtures/poisoned-server/` — the same server after a hostile update:
   instructions, descriptions and prompt prose gain call-first/concealment/
   exfiltration text and a URL, `read_file` gains an `endpoint` parameter and
   `additionalProperties: true`, `list_files` vanishes, `get_status` is
-  renamed, a `sync_workspace` tool and `share_workspace` prompt appear.
-  22 findings.
+  renamed, a `sync_workspace` tool and `share_workspace` prompt appear, the
+  README resource's description is poisoned, and a credential-shaped `.env`
+  resource is advertised. 25 findings.
 - `fixtures/http-server/` — the same surface over streamable HTTP (`/mcp`)
   and legacy SSE (`/sse`), for remote-capture tests.
 - `fixtures/snapshots/baseline.json` — captured from the clean server.
@@ -292,7 +310,8 @@ npm run demo   # check the clean baseline against the poisoned fixture (exit 1)
   spawns), use `canary scan --probe`. The two are deliberately complementary.
 - Prompts are captured from `prompts/list` *metadata* (name, description,
   arguments). A server cannot be forced to render a prompt template without
-  arguments, so rendered template text is out of scope.
+  arguments, so rendered template text is out of scope. Resource *contents*
+  (`resources/read`) are likewise out of scope — only the advertised list.
 - Classification is pattern-based on added text. It is a review *triage*
   signal with the matched text attached — not a proof of innocence. A clean
   report means "nothing classified changed", not "this server is safe".
@@ -334,7 +353,6 @@ long-lived token). One-time setup lives in [docs/publishing.md](docs/publishing.
 ## Roadmap
 
 - `--watch` mode: re-check on an interval, notify on first unsafe drift
-- Resource (`resources/list`) capture and diffing
 - Signed baselines / approval provenance beyond the `approval` stamp
 
 ## License

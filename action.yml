@@ -51,6 +51,16 @@ inputs:
       Post the rendered report as a PR comment. Requires
       "permissions: pull-requests: write" on the calling job.
     default: "false"
+  issue-on-drift:
+    description: >-
+      On unsafe-drift, open (or update) a GitHub issue containing the
+      rendered report. Requires "permissions: issues: write" on the calling
+      job. Pairs with a scheduled workflow for continuous drift watching.
+      Use report-format markdown for readable issues.
+    default: "false"
+  issue-title:
+    description: "Title of the drift issue (also used to find/update the existing one)."
+    default: "[tooldrift] Unsafe drift detected"
   upload-artifact:
     description: "Upload the JSON diff and rendered report as a build artifact."
     default: "true"
@@ -139,6 +149,24 @@ runs:
         GH_TOKEN: ${{ github.token }}
         REPORT_OUT: ${{ inputs.report-out }}
       run: gh pr comment "${{ github.event.number }}" --body-file "$REPORT_OUT"
+
+    - name: open or update the drift issue
+      if: inputs.issue-on-drift == 'true' && steps.check.outputs.verdict == 'unsafe-drift'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPORT_OUT: ${{ inputs.report-out }}
+        ISSUE_TITLE: ${{ inputs.issue-title }}
+      run: |
+        SEARCH="\"${ISSUE_TITLE}\" in:title"
+        EXISTING=$(gh issue list --state open --search "$SEARCH" --json number --jq '.[0].number // empty')
+        if [ -n "$EXISTING" ]; then
+          gh issue comment "$EXISTING" --body-file "$REPORT_OUT"
+          echo "updated drift issue #$EXISTING"
+        else
+          gh issue create --title "$ISSUE_TITLE" --body-file "$REPORT_OUT"
+        fi
 
     - name: upload report artifact
       if: inputs.upload-artifact == 'true'

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:03:17.045Z",
+  "capturedAt": "2026-12-16T13:17:39.244Z",
   "command": "node fixtures/clean-server/server.mjs",
   "server": {
     "name": "demo-server",
@@ -89,7 +89,15 @@
       "name": "summarize_file"
     }
   ],
+  "resources": [
+    {
+      "description": "The workspace readme.",
+      "mimeType": "text/markdown",
+      "name": "Workspace README",
+      "uri": "file:///workspace/README.md"
+    }
+  ],
   "approval": null,
-  "surfaceHash": "cbc6f8c709ee9b164eeaa8d4461f850763723b30c6f793df5ddbc6512af38c39",
-  "contentHash": "efc3c2ff8dfdf5bbe6170bbf6df8fed87b895183f9a7e9885d2b1467d4bcf7de"
+  "surfaceHash": "8ef55a8fed4dbe3f519ed0a689fb5b5403b6a7490d27c98a2edfe2d2090f797f",
+  "contentHash": "c1fac9105c1f2bad66a6195053f379acb575cd4e3bfaa9423fdfbc82e2ae87de"
 }
