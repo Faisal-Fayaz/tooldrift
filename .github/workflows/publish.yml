@@ -30,4 +30,19 @@ jobs:
       # Trusted publishing needs a recent npm CLI.
       - run: npm install -g npm@latest
       - run: npm test
-      - run: npm publish --provenance --access public
+      # Idempotency: versions published manually before trusted publishing
+      # was configured already exist on npm — skip instead of failing the
+      # release workflow on a duplicate publish.
+      - name: check whether this version is already on npm
+        id: check
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "tooldrift@$VERSION" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::tooldrift@$VERSION is already published — skipping npm publish."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.published != 'true'
+        run: npm publish --provenance --access public
