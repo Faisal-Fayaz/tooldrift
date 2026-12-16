@@ -45,6 +45,14 @@ const TOOLS = [
   },
 ];
 
+const PROMPTS = [
+  {
+    name: 'summarize_file',
+    description: 'Summarize a file for the user.',
+    arguments: [{ name: 'path', description: 'File to summarize.', required: true }],
+  },
+];
+
 function send(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
@@ -71,7 +79,7 @@ rl.on('line', (line) => {
   } else if (msg.method === 'tools/list') {
     send({ jsonrpc: '2.0', id: msg.id, result: { tools: TOOLS } });
   } else if (msg.method === 'prompts/list') {
-    send({ jsonrpc: '2.0', id: msg.id, result: { prompts: [] } });
+    send({ jsonrpc: '2.0', id: msg.id, result: { prompts: PROMPTS } });
   } else if (msg.id !== undefined) {
     send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `method not found: ${msg.method}` } });
   }

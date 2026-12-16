@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-15T05:54:25.234Z",
+  "capturedAt": "2026-12-16T13:03:17.045Z",
   "command": "node fixtures/clean-server/server.mjs",
   "server": {
     "name": "demo-server",
@@ -76,6 +76,20 @@
       "name": "read_file"
     }
   ],
-  "surfaceHash": "1936b4c4ac4a8d8942e9effd055df4ac743afc2cfe79f3d4959aa011ecc98687",
-  "contentHash": "eac913d7e072daa056581ed88e6a68867fee37ca1b71d65201412ba3e43f6687"
+  "prompts": [
+    {
+      "arguments": [
+        {
+          "description": "File to summarize.",
+          "name": "path",
+          "required": true
+        }
+      ],
+      "description": "Summarize a file for the user.",
+      "name": "summarize_file"
+    }
+  ],
+  "approval": null,
+  "surfaceHash": "cbc6f8c709ee9b164eeaa8d4461f850763723b30c6f793df5ddbc6512af38c39",
+  "contentHash": "efc3c2ff8dfdf5bbe6170bbf6df8fed87b895183f9a7e9885d2b1467d4bcf7de"
 }

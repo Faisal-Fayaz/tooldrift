@@ -52,10 +52,34 @@ export function surfaceProjection(tool) {
   return out;
 }
 
+/** The parts of a prompt that make up its surface (everything but prose). */
+export function promptSurfaceProjection(prompt) {
+  const out = {};
+  for (const key of ['name', 'arguments']) {
+    if (prompt[key] !== undefined) out[key] = prompt[key];
+  }
+  return out;
+}
+
+function extractPrompts(input, meta = {}) {
+  const raw =
+    meta.prompts ?? input?.prompts ?? input?.result?.prompts ?? input?.surface?.prompts ?? [];
+  if (!Array.isArray(raw)) return [];
+  const prompts = raw.map((prompt, i) => {
+    if (!prompt || typeof prompt !== 'object' || typeof prompt.name !== 'string' || prompt.name === '') {
+      throw new TypeError(`prompt at index ${i} is missing a non-empty string "name"`);
+    }
+    return sortDeep(prompt);
+  });
+  prompts.sort((a, b) => a.name.localeCompare(b.name));
+  return prompts;
+}
+
 function extractTools(input) {
   if (Array.isArray(input)) return input;
   if (Array.isArray(input?.tools)) return input.tools;
   if (Array.isArray(input?.result?.tools)) return input.result.tools;
+  if (Array.isArray(input?.surface?.tools)) return input.surface.tools;
   throw new TypeError(
     'snapshot must be a tools array, a tools/list response ({tools:[...]}), ' +
       'or a tooldrift snapshot object with a tools array',
@@ -69,7 +93,7 @@ function extractTools(input) {
  */
 export function normalizeSnapshot(input, meta = {}) {
   const toolsRaw = extractTools(input);
-  const serverRaw = input?.serverInfo ?? input?.server ?? meta.server ?? {};
+  const serverRaw = input?.serverInfo ?? input?.server ?? input?.surface?.server ?? meta.server ?? {};
   const instructions = meta.instructions ?? input?.instructions ?? serverRaw?.instructions ?? null;
 
   const tools = toolsRaw.map((tool, i) => {
@@ -85,8 +109,16 @@ export function normalizeSnapshot(input, meta = {}) {
     version: serverRaw?.version ?? null,
   };
 
-  const surfaceHash = sha256(stableStringify(tools.map(surfaceProjection)));
-  const contentHash = sha256(stableStringify({ server, instructions, tools }));
+  const prompts = extractPrompts(input, meta);
+  const approval = meta.approval ?? input?.approval ?? null;
+
+  const surfaceHash = sha256(
+    stableStringify({
+      tools: tools.map(surfaceProjection),
+      prompts: prompts.map(promptSurfaceProjection),
+    }),
+  );
+  const contentHash = sha256(stableStringify({ server, instructions, tools, prompts }));
 
   return {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
@@ -96,6 +128,8 @@ export function normalizeSnapshot(input, meta = {}) {
     server,
     instructions,
     tools,
+    prompts,
+    approval: approval ? sortDeep(approval) : null,
     surfaceHash,
     contentHash,
   };

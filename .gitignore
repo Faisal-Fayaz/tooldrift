@@ -1,3 +1,7 @@
 node_modules/
 coverage/
 *.log
+corpus-report.md
+tooldrift-diff.json
+tooldrift-report.md
+tooldrift-current.json

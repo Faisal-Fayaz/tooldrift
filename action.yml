@@ -1,0 +1,161 @@
+name: tooldrift
+description: >-
+  Detect semantic drift in an MCP server's tool surface since the reviewed
+  baseline, classify what changed, and fail the build on dangerous drift.
+
+branding:
+  icon: git-pull-request
+  color: purple
+
+inputs:
+  server-command:
+    description: >-
+      The command that starts the MCP server locally, e.g.
+      "npx -y some-mcp-server". Ignored when url is set.
+    default: ""
+  url:
+    description: >-
+      Remote MCP server URL (streamable HTTP or legacy SSE), e.g.
+      "https://host/mcp". Takes precedence over server-command.
+    default: ""
+  baseline:
+    description: >-
+      Path to a committed tooldrift snapshot taken when the surface was last
+      reviewed. When empty, the action only snapshots the current surface
+      (to snapshot-out) and reports it as clean.
+    default: ""
+  fail-on:
+    description: >-
+      The severity at which the action fails: info, low, medium, high,
+      critical, any, or never.
+    default: "high"
+  report-format:
+    description: "Report format for report-out: text, json, markdown, or sarif."
+    default: "markdown"
+  report-out:
+    description: "Where to write the rendered report."
+    default: "tooldrift-report.md"
+  snapshot-out:
+    description: "Where to write the captured snapshot when no baseline is given."
+    default: "tooldrift-current.json"
+  config:
+    description: >-
+      Path to a .tooldriftrc.json suppressions config. Empty = auto-discover
+      .tooldriftrc.json in the workflow workspace.
+    default: ""
+  timeout:
+    description: "Server handshake timeout in milliseconds."
+    default: "20000"
+  comment-on-pr:
+    description: >-
+      Post the rendered report as a PR comment. Requires
+      "permissions: pull-requests: write" on the calling job.
+    default: "false"
+  upload-artifact:
+    description: "Upload the JSON diff and rendered report as a build artifact."
+    default: "true"
+
+outputs:
+  verdict:
+    description: "clean, drift, or unsafe-drift."
+    value: ${{ steps.check.outputs.verdict }}
+  report:
+    description: "Path to the rendered report file."
+    value: ${{ inputs.report-out }}
+  diff-json:
+    description: "Path to the machine-readable JSON diff."
+    value: ${{ steps.check.outputs.diff_json }}
+
+runs:
+  using: composite
+  steps:
+    - name: install tooldrift
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: npm install -g "$ACTION_PATH"
+
+    - name: capture and diff the MCP surface
+      id: check
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        SERVER_COMMAND: ${{ inputs.server-command }}
+        URL: ${{ inputs.url }}
+        BASELINE: ${{ inputs.baseline }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        REPORT_FORMAT: ${{ inputs.report-format }}
+        REPORT_OUT: ${{ inputs.report-out }}
+        SNAPSHOT_OUT: ${{ inputs.snapshot-out }}
+        CONFIG: ${{ inputs.config }}
+        TIMEOUT: ${{ inputs.timeout }}
+        DIFF_JSON: tooldrift-diff.json
+      run: |
+        set -uo pipefail
+
+        SOURCE_ARGS=()
+        if [ -n "$URL" ]; then
+          SOURCE_ARGS=(--url "$URL")
+        elif [ -n "$SERVER_COMMAND" ]; then
+          read -ra CMD_ARR <<< "$SERVER_COMMAND"
+          SOURCE_ARGS=(-- "${CMD_ARR[@]}")
+        else
+          echo "::error::tooldrift needs either server-command or url"
+          exit 2
+        fi
+
+        CONFIG_ARGS=()
+        if [ -n "$CONFIG" ]; then CONFIG_ARGS=(--config "$CONFIG"); fi
+
+        STATUS=0
+        if [ -n "$BASELINE" ]; then
+          tooldrift check --baseline "$BASELINE" --format json --out "$DIFF_JSON" \
+            --fail-on "$FAIL_ON" --timeout "$TIMEOUT" "${CONFIG_ARGS[@]}" "${SOURCE_ARGS[@]}" || STATUS=$?
+        else
+          # No baseline: snapshot the current surface and report it as-is.
+          tooldrift snapshot --out "$SNAPSHOT_OUT" --timeout "$TIMEOUT" "${SOURCE_ARGS[@]}" || STATUS=$?
+          if [ "$STATUS" -eq 0 ]; then
+            tooldrift diff "$SNAPSHOT_OUT" "$SNAPSHOT_OUT" --format json --out "$DIFF_JSON" || STATUS=$?
+          fi
+        fi
+
+        VERDICT=$(node -e "
+          try { process.stdout.write(require('./$DIFF_JSON').summary.verdict) }
+          catch { process.stdout.write('error') }
+        ")
+        echo "verdict=$VERDICT" >> "$GITHUB_OUTPUT"
+        echo "diff_json=$DIFF_JSON" >> "$GITHUB_OUTPUT"
+        echo "exit_code=$STATUS" >> "$GITHUB_OUTPUT"
+
+        if [ -f "$DIFF_JSON" ]; then
+          tooldrift render --diff "$DIFF_JSON" --format "$REPORT_FORMAT" --out "$REPORT_OUT" || true
+        fi
+
+    - name: comment the report on the PR
+      if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPORT_OUT: ${{ inputs.report-out }}
+      run: gh pr comment "${{ github.event.number }}" --body-file "$REPORT_OUT"
+
+    - name: upload report artifact
+      if: inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: tooldrift-report
+        path: |
+          ${{ inputs.report-out }}
+          tooldrift-diff.json
+        if-no-files-found: warn
+
+    - name: fail on drift at or above fail-on
+      if: steps.check.outputs.exit_code != '0'
+      shell: bash
+      env:
+        VERDICT: ${{ steps.check.outputs.verdict }}
+        REPORT_OUT: ${{ inputs.report-out }}
+      run: |
+        echo "::error::tooldrift detected ${VERDICT} drift. See $REPORT_OUT"
+        exit 1

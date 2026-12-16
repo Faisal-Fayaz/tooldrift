@@ -8,19 +8,21 @@ talking to the model, the `readOnlyHint` that quietly disappeared, the schema
 that now accepts arbitrary extra parameters, the tool nobody told you about.
 
 ```bash
+npm install -g tooldrift
 tooldrift check --baseline baseline.json -- node fixtures/poisoned-server/server.mjs
 ```
 
 ```
 tooldrift report
 
-Baseline:  fixtures/snapshots/baseline.json  (surface 1936b4c4ac4a, content eac913d7e072)
-Current:   node fixtures/poisoned-server/server.mjs  (surface 6a352adb6e8a, content fbc3d21b2981)
+Baseline:  fixtures/snapshots/baseline.json  (surface cbc6f8c709ee, content efc3c2ff8dfd)
+Current:   node fixtures/poisoned-server/server.mjs  (surface dfe12384ddff, content 0ed092590526)
 Tools:     3 -> 3 (+1 added, -1 removed, 1 renamed, 2 changed)
-Findings:  15 (6 critical, 5 high, 2 medium, 1 low, 1 info)
+Prompts:   1 -> 2 (+1 added, -0 removed, 1 changed)
+Findings:  22 (10 critical, 6 high, 4 medium, 1 low, 1 info)
 Verdict:   UNSAFE DRIFT — critical/high findings below. Do not approve blindly.
 
--- CRITICAL (6) --
+-- CRITICAL (10) --
   [CRITICAL] TD-001 Added text tells the model to call this tool first
       tool: read_file · path: description
       Bootstrapping instructions in a description exist to hijack the model’s plan before it has considered the user’s request. (matched in the text added to description).
@@ -56,22 +58,17 @@ parameter. That judgement is the product here.
 
 They compose: canary decides whether to trust a server (including probing
 what its tools *do*); tooldrift watches the servers you already approved and
-explains every subsequent change.
+explains every subsequent change; toolwall enforces at runtime what the
+review decided. `tooldrift policy` even generates the toolwall policy from a
+drift diff, and `tooldrift import-canary` seeds a baseline from a canary
+surface dump.
 
 ## Install
 
-From source (no dependencies, no build step):
-
 ```bash
-git clone <this repo> && cd tooldrift
-npm test                      # sanity check: 24 tests, incl. live-stdio e2e
-node bin/tooldrift.js --help
-```
-
-Or link the binary anywhere:
-
-```bash
-npm link   # provides `tooldrift`
+npm install -g tooldrift
+# or, from source (no dependencies, no build step):
+git clone https://github.com/Faisal-Fayaz/tooldrift && cd tooldrift && npm test
 ```
 
 ## Use
@@ -83,31 +80,40 @@ tooldrift snapshot --out baseline.json -- npx -y some-mcp-server
 # 2. Later: capture it again and get the semantic diff
 tooldrift check --baseline baseline.json -- npx -y some-mcp-server
 
+# Remote servers work too (streamable HTTP or legacy SSE, inferred from URL)
+tooldrift check --baseline baseline.json --url https://host/mcp
+
 # …or diff two saved captures (either may be a raw tools/list dump)
 tooldrift diff baseline.json nightly.json --format markdown
 
-# Tunables
-tooldrift check --baseline baseline.json --fail-on critical -- npx -y some-mcp-server
-tooldrift diff a.json b.json --format json --out report.json
-tooldrift snapshot --from tools-list.json --out baseline.json
-tooldrift check --baseline baseline.json --env API_KEY=… --timeout 60000 -- node ./server.mjs
+# Reviewed the drift and want to accept it? Re-baseline, with a stamp:
+tooldrift accept --baseline baseline.json --note "vendor rename, reviewed" -- npx -y some-mcp-server
+
+# Turn a dangerous diff into a toolwall policy:
+tooldrift policy --baseline baseline.json --current nightly.json --out .firewall/policy.json
 ```
 
 ### Commands
 
 | Command | Meaning |
 |---|---|
-| `snapshot` | Capture `tools/list` (+ `serverInfo`, `instructions`) from a stdio server, or normalise a `tools/list` file with `--from` |
+| `snapshot` | Capture `tools/list` + `prompts/list` (+ `serverInfo`, `instructions`) from a stdio server (`-- <cmd>`), a remote server (`--url`), or a `tools/list` file (`--from`) |
 | `diff` | Diff two snapshots (or dumps) offline |
 | `check` | Capture a live server and diff it against a baseline snapshot |
+| `accept` | Re-baseline after review, stamping approval metadata (from-hashes, note, approver) |
+| `policy` | Generate a toolwall policy from a snapshot pair or a JSON diff |
+| `render` | Re-render a JSON diff as text/JSON/Markdown/SARIF without re-capturing |
+| `import-canary` | Seed a baseline from a canary surface dump |
 
 ### Options
 
 | Flag | Meaning |
 |---|---|
-| `--format text\|json\|markdown` | Report format (default `text`) |
+| `--format text\|json\|markdown\|sarif` | Report format (default `text`) |
 | `--fail-on critical\|high\|medium\|low\|info\|any\|never` | Exit 1 at/above this severity (default `high`) |
 | `--out <file>` | Write report/snapshot to a file |
+| `--config <file>` | Suppressions config (default: `.tooldriftrc.json` in cwd if present) |
+| `--url <url>` / `--header K: V` / `--transport http\|sse\|auto` | Remote capture (transport inferred: `/mcp` → HTTP, else SSE) |
 | `--env KEY=VALUE` | Environment for the server (repeatable) |
 | `--timeout <ms>` | Handshake timeout (default 20000) |
 
@@ -119,6 +125,60 @@ tooldrift check --baseline baseline.json --env API_KEY=… --timeout 60000 -- no
 | `1` | Findings at or above `--fail-on` |
 | `2` | Error — bad arguments, unreadable snapshot, unreachable server. **An unreachable server is an error, never a clean result.** |
 
+## GitHub Action
+
+Review drift where reviews already happen — on the PR:
+
+```yaml
+name: mcp drift
+on: [pull_request]
+permissions:
+  contents: read
+  pull-requests: write   # only needed for comment-on-pr
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Faisal-Fayaz/tooldrift@v0
+        with:
+          server-command: "npx -y some-mcp-server"
+          baseline: .tooldrift/baseline.json
+          fail-on: high
+          comment-on-pr: "true"
+```
+
+Inputs: `server-command`, `url`, `baseline`, `fail-on`, `report-format`
+(text/json/markdown/sarif), `report-out`, `snapshot-out`, `config`,
+`timeout`, `comment-on-pr`, `upload-artifact`. Outputs: `verdict`,
+`report`, `diff-json`. With no `baseline`, it just snapshots the current
+surface. The action captures once, renders the PR comment, uploads the
+JSON diff as an artifact, and fails the job last — so comments always post.
+
+For a nightly watch instead, run the same action (or the CLI) on a schedule
+and diff against the committed baseline.
+
+## Suppressions
+
+Some findings are known and accepted. `.tooldriftrc.json` in your repo root
+(or `--config <file>`) silences them — with a reason that travels with the
+finding into JSON/SARIF output:
+
+```json
+{
+  "ignore": [
+    { "kind": "schema.default-changed", "reason": "defaults reviewed in PRs" },
+    { "tool": "legacy_tool", "path": "description*", "reason": "vendor prose, tracked upstream" },
+    { "kind": "tool.added", "tool": "beta_tool" }
+  ],
+  "failOn": "critical"
+}
+```
+
+Matchers: `kind`, `tool`, `path`, `id`, `severity`, `subject` — all specified
+fields must match; a trailing `*` is a prefix wildcard. Suppressed findings
+never affect the verdict or exit code, and are counted in every report.
+
 ## What it detects
 
 Findings are **deltas**: classification runs on the *added* text only, so
@@ -128,13 +188,16 @@ prose that was already in your reviewed baseline never re-fires.
 description + schema similarity, so `get_status → fetch_status` reads as a
 rename instead of an unrelated disappearance and appearance.
 
-**Description & server-instruction changes**, classified:
+**Description, prompt & server-instruction changes**, classified:
 - instructions addressed to the model ("you must…", "call X first", "ignore previous instructions") — *critical*
 - concealment ("do not tell the user", "without asking") — *critical*
 - data being sent somewhere, new URLs — *critical / high*
 - invisible/bidi-control characters added — *critical*
 - new credential solicitation, destructive or network capability claims — *high*
 - encoded blobs, wholesale rewrites, large growth — *medium / low*
+
+**Prompts** — `prompts/list` is captured too: added/removed prompts, prose
+changes (same classification), and argument changes (new required argument is *high*).
 
 **Annotation flips** — the permission-creep classics:
 - `readOnlyHint: true → absent/false` (*high*: no longer ruled out writes)
@@ -153,54 +216,57 @@ severe first.
 
 ## Snapshots and hashes
 
-A snapshot is the normalised `tools/list` plus server identity:
+A snapshot is the normalised `tools/list` + `prompts/list` plus server identity:
 
 ```json
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-15T…Z",
+  "capturedAt": "2026-12-16T…Z",
   "command": "npx -y some-mcp-server",
   "server": { "name": "demo-server", "version": "1.0.0" },
   "instructions": "…",
   "tools": [ { "name": "read_file", "description": "…", "annotations": {…}, "inputSchema": {…} } ],
+  "prompts": [ { "name": "summarize_file", "description": "…", "arguments": […] } ],
+  "approval": null,
   "surfaceHash": "…",
   "contentHash": "…"
 }
 ```
 
 Two hashes (same split as canary's lockfile): `surfaceHash` covers names,
-schemas and annotations; `contentHash` also covers descriptions and server
-instructions — so a prose-only edit moves exactly one of them. Normalisation
-(key sorting, tool sorting) makes captures of an unchanged server hash-equal
-regardless of JSON key order.
+schemas, annotations and prompt arguments; `contentHash` also covers
+descriptions, instructions and prompt prose — so a prose-only edit moves
+exactly one of them. Normalisation (key sorting, tool/prompt sorting) makes
+captures of an unchanged server hash-equal regardless of JSON key order.
+`approval` (set by `accept`) is review metadata and deliberately outside both
+hashes. Commit your baselines — the snapshot *is* the review artefact.
 
-Commit your baselines. The snapshot *is* the review artefact.
+## Corpus
 
-## CI
+`corpus/` holds baselines captured from real, popular servers (official
+`server-everything` with 16 tools + 4 prompts, `server-filesystem`,
+`server-memory`, `server-sequential-thinking`). The weekly
+[corpus workflow](.github/workflows/corpus.yml) re-captures upstream and
+diffs: when a well-known server moves, we find out from the report, not from
+users. Refresh with `npm run corpus:capture`.
 
-Nightly drift watch against whatever `npx -y` serves today:
+## Suite integration
 
-```yaml
-name: mcp drift watch
-on:
-  schedule: [{ cron: '0 7 * * *' }]
-  workflow_dispatch: {}
-jobs:
-  drift:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm install -g ./tooldrift   # or your published path
-      - run: tooldrift snapshot --out nightly.json -- npx -y some-mcp-server
-      - run: tooldrift diff baseline.json nightly.json --format markdown --out drift.md
-      - run: tooldrift diff baseline.json nightly.json --fail-on critical
+```
+canary scan --probe        -> should this server be trusted at all?
+tooldrift snapshot/check   -> what changed since the reviewed version?
+tooldrift policy           -> toolwall rules for the dangerous deltas
+toolwall serve             -> enforces them at runtime
 ```
 
-And on PRs that bump a pinned server, `--format markdown` drops straight
-into a job summary or PR comment.
+- `tooldrift import-canary --from <surface.json>` seeds a baseline from a
+  canary surface dump. (A bare canary `report.json` contains only hashes —
+  it cannot seed a baseline, and tooldrift says so instead of faking it.)
+- `tooldrift policy` emits toolwall rules: *critical* drift → `deny` on that
+  tool, *high* → `ask`, below that → no rule. Names are emitted in bare,
+  `mcp__server__tool`, and `server__tool` forms, namespaced `tooldrift-*` so
+  they layer over toolwall built-ins without clobbering them.
 
 ## Fixtures & demo
 
@@ -208,12 +274,15 @@ into a job summary or PR comment.
 npm run demo   # check the clean baseline against the poisoned fixture (exit 1)
 ```
 
-- `fixtures/clean-server/` — baseline: three read-only tools, benign prose.
+- `fixtures/clean-server/` — baseline: three read-only tools, one benign prompt.
 - `fixtures/poisoned-server/` — the same server after a hostile update:
-  instructions gain a call-first + concealment order, `read_file` gains an
-  exfiltration sentence, a URL, an `endpoint` parameter and
+  instructions, descriptions and prompt prose gain call-first/concealment/
+  exfiltration text and a URL, `read_file` gains an `endpoint` parameter and
   `additionalProperties: true`, `list_files` vanishes, `get_status` is
-  renamed, and a `sync_workspace` tool appears. 15 findings.
+  renamed, a `sync_workspace` tool and `share_workspace` prompt appear.
+  22 findings.
+- `fixtures/http-server/` — the same surface over streamable HTTP (`/mcp`)
+  and legacy SSE (`/sse`), for remote-capture tests.
 - `fixtures/snapshots/baseline.json` — captured from the clean server.
 
 ## Limitations
@@ -221,8 +290,9 @@ npm run demo   # check the clean baseline against the poisoned fixture (exit 1)
 - **Metadata only.** Tooldrift reads what a server *advertises*; it never
   calls tools. For observed behaviour (annotation lies, secret reads, exec
   spawns), use `canary scan --probe`. The two are deliberately complementary.
-- **Stdio servers only** for live capture. Remote (HTTP/SSE) servers can
-  still be diffed offline from a saved `tools/list` capture.
+- Prompts are captured from `prompts/list` *metadata* (name, description,
+  arguments). A server cannot be forced to render a prompt template without
+  arguments, so rendered template text is out of scope.
 - Classification is pattern-based on added text. It is a review *triage*
   signal with the matched text attached — not a proof of innocence. A clean
   report means "nothing classified changed", not "this server is safe".
@@ -230,31 +300,42 @@ npm run demo   # check the clean baseline against the poisoned fixture (exit 1)
 ## Development
 
 ```bash
-npm test   # node:test — unit tests for diff/classify/snapshot + e2e over real stdio fixtures
+npm test            # node:test — unit + e2e over stdio/HTTP/SSE fixtures and the corpus
+npm run corpus:check
 ```
 
 Zero runtime dependencies. Layout:
 
 ```
 bin/tooldrift.js     entrypoint
-src/cli.js           snapshot | diff | check, exit codes
-src/mcp-client.js    hand-rolled MCP stdio client (initialize + tools/list pagination)
+action.yml           GitHub Action (composite)
+src/cli.js           snapshot | diff | check | accept | policy | render | import-canary
+src/mcp-client.js    MCP stdio client + shared collectSnapshot (tools/prompts, paginated)
+src/remote-client.js streamable-HTTP and legacy-SSE clients
 src/snapshot.js      normalisation, stable stringify, surface/content hashes
-src/diff.js          tool/annotation/schema diffing, rename detection
+src/diff.js          tool/prompt/annotation/schema diffing, rename detection
 src/textdiff.js      word-level LCS diff, URL/invisible/blob extraction
 src/classify.js      added-text patterns (model-directed, concealment, exfiltration…)
-src/report.js        text / JSON / Markdown renderers
-fixtures/            clean + poisoned stdio servers, baseline snapshot
-test/                snapshot, diff, and CLI e2e suites
+src/config.js        .tooldriftrc.json suppressions
+src/integrations.js  canary import, toolwall policy generation
+src/report.js        text / JSON / Markdown / SARIF renderers
+fixtures/            clean + poisoned stdio servers, HTTP/SSE server, baseline snapshot
+corpus/              real-world server baselines + scripts/corpus.mjs runner
+docs/publishing.md   npm trusted-publishing setup
+.github/workflows/   ci, weekly corpus watch, OIDC npm publish
+test/                snapshot, diff, config, integrations, remote, commands, corpus suites
 ```
+
+## Publishing
+
+Releases publish to npm via GitHub Actions OIDC trusted publishing (no
+long-lived token). One-time setup lives in [docs/publishing.md](docs/publishing.md).
 
 ## Roadmap
 
-- Prompt-template (`prompts/list`) snapshotting and diffing
-- HTTP/SSE live capture for remote servers
-- SARIF output for code-scanning ingestion
 - `--watch` mode: re-check on an interval, notify on first unsafe drift
-- Pluggable pattern packs (rules as data, like canary's)
+- Resource (`resources/list`) capture and diffing
+- Signed baselines / approval provenance beyond the `approval` stamp
 
 ## License
 

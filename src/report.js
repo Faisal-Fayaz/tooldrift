@@ -34,7 +34,15 @@ function headerLines(diff, labels) {
     `Tools:     ${summary.toolsBefore} -> ${summary.toolsAfter} ` +
       `(+${summary.toolsAdded.length} added, -${summary.toolsRemoved.length} removed, ` +
       `${summary.toolsRenamed.length} renamed, ${summary.toolsChanged.length} changed)`,
-    `Findings:  ${summary.total} (${countsLine(summary)})`,
+    ...((summary.promptsBefore ?? 0) > 0 || (summary.promptsAfter ?? 0) > 0
+      ? [
+          `Prompts:   ${summary.promptsBefore ?? 0} -> ${summary.promptsAfter ?? 0} ` +
+            `(+${(summary.promptsAdded ?? []).length} added, -${(summary.promptsRemoved ?? []).length} removed, ` +
+            `${(summary.promptsChanged ?? []).length} changed)`,
+        ]
+      : []),
+    `Findings:  ${summary.total} (${countsLine(summary)})` +
+      ((summary.suppressed ?? 0) > 0 ? ` · ${summary.suppressed} suppressed by config` : ''),
     `Verdict:   ${verdictLine(summary)}`,
   ];
 }
@@ -42,6 +50,7 @@ function headerLines(diff, labels) {
 function findingTextLines(finding) {
   const lines = [];
   const where = [
+    finding.subject ? `subject: ${finding.subject}` : null,
     finding.tool ? `tool: ${finding.tool}` : null,
     finding.path ? `path: ${finding.path}` : null,
   ]
@@ -89,8 +98,12 @@ export function renderMarkdown(diff, labels) {
     `| surface hash | \`${shortHash(hashes.before.surfaceHash)}\` | \`${shortHash(hashes.after.surfaceHash)}\` |`,
     `| content hash | \`${shortHash(hashes.before.contentHash)}\` | \`${shortHash(hashes.after.contentHash)}\` |`,
     `| tools | ${summary.toolsBefore} | ${summary.toolsAfter} |`,
+    ...((summary.promptsBefore ?? 0) > 0 || (summary.promptsAfter ?? 0) > 0
+      ? [`| prompts | ${summary.promptsBefore ?? 0} | ${summary.promptsAfter ?? 0} |`]
+      : []),
     '',
-    `**Findings:** ${summary.total} (${countsLine(summary)})`,
+    `**Findings:** ${summary.total} (${countsLine(summary)})` +
+      ((summary.suppressed ?? 0) > 0 ? ` · ${summary.suppressed} suppressed by config` : ''),
   ];
 
   if (diff.findings.length === 0) {
@@ -123,15 +136,99 @@ export function renderMarkdown(diff, labels) {
   return `${lines.join('\n')}\n`;
 }
 
+const SARIF_LEVEL = { critical: 'error', high: 'error', medium: 'warning', low: 'note', info: 'note' };
+
+export function toSarif(diff, labels) {
+  const suppressed = diff.suppressedFindings ?? [];
+  const all = [
+    ...diff.findings.map((f) => ({ finding: f, suppressed: false })),
+    ...suppressed.map((f) => ({ finding: f, suppressed: true })),
+  ];
+  const rulesByKind = new Map();
+  for (const { finding } of all) {
+    if (!rulesByKind.has(finding.kind)) {
+      rulesByKind.set(finding.kind, {
+        id: finding.kind,
+        name: finding.kind,
+        shortDescription: { text: finding.title },
+        fullDescription: { text: finding.detail },
+        helpUri: 'https://github.com/Faisal-Fayaz/tooldrift#what-it-detects',
+      });
+    }
+  }
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: 'tooldrift',
+            informationUri: 'https://github.com/Faisal-Fayaz/tooldrift',
+            version: '0.2.0',
+            rules: [...rulesByKind.values()].sort((a, b) => a.id.localeCompare(b.id)),
+          },
+        },
+        results: all.map(({ finding, suppressed: isSuppressed }) => {
+          const snippetText = finding.matched ?? finding.after ?? finding.before;
+          const result = {
+            ruleId: finding.kind,
+            level: SARIF_LEVEL[finding.severity] ?? 'warning',
+            message: { text: `${finding.title} — ${finding.detail}` },
+            locations: [
+              {
+                physicalLocation: {
+                  artifactLocation: { uri: 'mcp-surface.json' },
+                  region: snippetText ? { snippet: { text: snippetText } } : {},
+                },
+              },
+            ],
+            partialFingerprints: { finding: `${finding.id}:${finding.kind}` },
+            properties: {
+              findingId: finding.id,
+              severity: finding.severity,
+              ...(finding.tool ? { tool: finding.tool } : {}),
+              ...(finding.path ? { path: finding.path } : {}),
+              ...(finding.subject ? { subject: finding.subject } : {}),
+            },
+          };
+          if (isSuppressed) {
+            result.suppressions = [
+              {
+                kind: 'external',
+                justification: finding.suppressedBy?.reason ?? 'suppressed by tooldrift config',
+              },
+            ];
+          }
+          return result;
+        }),
+        properties: {
+          verdict: diff.summary.verdict,
+          totalFindings: diff.summary.total,
+          suppressedFindings: suppressed.length,
+          baseline: labels.baseline,
+          current: labels.current,
+        },
+      },
+    ],
+  };
+}
+
+export function renderSarif(diff, labels) {
+  return `${JSON.stringify(toSarif(diff, labels), null, 2)}\n`;
+}
+
 export function render(diff, labels, format) {
   switch (format) {
     case 'json':
       return renderJson(diff, labels);
     case 'markdown':
       return renderMarkdown(diff, labels);
+    case 'sarif':
+      return renderSarif(diff, labels);
     case 'text':
       return renderText(diff, labels);
     default:
-      throw new Error(`unknown format "${format}" (expected text, json, or markdown)`);
+      throw new Error(`unknown format "${format}" (expected text, json, markdown, or sarif)`);
   }
 }

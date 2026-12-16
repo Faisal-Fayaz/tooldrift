@@ -1,0 +1,32 @@
+name: corpus drift watch
+
+# Weekly: capture the latest upstream surface of well-known MCP servers and
+# diff it against the committed corpus/*.json baselines. A failure here is
+# the product working as intended — upstream moved; review the report.
+# Refresh baselines with: node scripts/corpus.mjs --capture && git commit
+
+on:
+  schedule:
+    - cron: '17 7 * * 1' # Mondays 07:17 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: check corpus servers for drift
+        run: node scripts/corpus.mjs --check --out corpus-report.md
+      - name: upload corpus report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-drift-report
+          path: corpus-report.md
+          if-no-files-found: warn

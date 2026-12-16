@@ -1,0 +1,33 @@
+name: publish
+
+# Publishes to npm via OIDC trusted publishing (no long-lived npm token).
+# One-time setup on npmjs.com: package "tooldrift" -> Settings ->
+# Trusted Publisher -> GitHub Actions (owner Faisal-Fayaz, repo tooldrift,
+# workflow publish.yml). See docs/publishing.md.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: {}
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs a recent npm CLI.
+      - run: npm install -g npm@latest
+      - run: npm test
+      - run: npm publish --provenance --access public

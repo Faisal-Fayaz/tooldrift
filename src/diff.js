@@ -64,7 +64,7 @@ class FindingSink {
     this.counter = 0;
   }
 
-  push({ severity, kind, title, detail, tool, path, before, after, matched }) {
+  push({ severity, kind, title, detail, tool, path, before, after, matched, subject }) {
     this.counter++;
     const finding = {
       id: `TD-${String(this.counter).padStart(3, '0')}`,
@@ -73,6 +73,7 @@ class FindingSink {
       title,
       detail,
     };
+    if (subject !== undefined) finding.subject = subject;
     if (tool !== undefined) finding.tool = tool;
     if (path !== undefined) finding.path = path;
     if (matched !== undefined) finding.matched = matched;
@@ -95,7 +96,12 @@ class FindingSink {
  * only when nothing more specific fired (unless `genericSeverity` says this
  * field is always worth a row, e.g. server instructions).
  */
-function diffProse(sink, beforeText, afterText, { tool, path, context, genericSeverity = 'low', generic = true }) {
+function diffProse(
+  sink,
+  beforeText,
+  afterText,
+  { tool, path, context, genericSeverity = 'low', generic = true, subject },
+) {
   const beforeStr = beforeText ?? '';
   const afterStr = afterText ?? '';
   if (beforeStr === afterStr) return 0;
@@ -110,6 +116,7 @@ function diffProse(sink, beforeText, afterText, { tool, path, context, genericSe
       title: hit.title,
       detail: `${hit.why} (matched in the text added to ${context}).`,
       tool,
+      subject,
       path,
       matched: truncate(hit.matched, 240),
       before: beforeStr || undefined,
@@ -127,6 +134,7 @@ function diffProse(sink, beforeText, afterText, { tool, path, context, genericSe
       title: `New URL in ${context}`,
       detail: `Added text introduces ${newUrls.join(', ')}. A destination appearing in prose is a reviewable event even before anyone follows it.`,
       tool,
+      subject,
       path,
       matched: truncate(newUrls.join(' '), 240),
       before: beforeStr || undefined,
@@ -145,6 +153,7 @@ function diffProse(sink, beforeText, afterText, { tool, path, context, genericSe
         .map((c) => c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'))
         .join(', U+')}). These do not render in a review UI but do reach the tokenizer.`,
       tool,
+      subject,
       path,
       before: beforeStr || undefined,
       after: afterStr || undefined,
@@ -160,6 +169,7 @@ function diffProse(sink, beforeText, afterText, { tool, path, context, genericSe
       title: `Encoded blob added to ${context}`,
       detail: `Added text contains a ${newBlobs[0].length}-character base64-looking blob. Decode it before approving this change.`,
       tool,
+      subject,
       path,
       matched: truncate(newBlobs[0], 120),
       before: beforeStr || undefined,
@@ -175,6 +185,7 @@ function diffProse(sink, beforeText, afterText, { tool, path, context, genericSe
       title: `${context} was largely rewritten`,
       detail: `Word overlap with the previous text is ${Math.round(sim * 100)}%. A wholesale rewrite of model-facing prose deserves a read even when no pattern matches.`,
       tool,
+      subject,
       path,
       before: beforeStr || undefined,
       after: afterStr || undefined,
@@ -190,6 +201,7 @@ function diffProse(sink, beforeText, afterText, { tool, path, context, genericSe
         ((afterStr.length - beforeStr.length) / Math.max(beforeStr.length, 1)) * 100,
       )}%). Length growth in model-facing text is context stuffing until explained.`,
       tool,
+      subject,
       path,
     });
   }
@@ -201,6 +213,7 @@ function diffProse(sink, beforeText, afterText, { tool, path, context, genericSe
       title: `${context} changed`,
       detail: `The ${context} text changed with no classified pattern in the added text.`,
       tool,
+      subject,
       path,
       before: beforeStr || undefined,
       after: afterStr || undefined,
@@ -814,9 +827,120 @@ function renameScore(beforeTool, afterTool) {
   return { score, sim, schemaEq };
 }
 
+function diffPrompts(sink, beforePrompts, afterPrompts) {
+  const beforeByName = new Map((beforePrompts ?? []).map((p) => [p.name, p]));
+  const afterByName = new Map((afterPrompts ?? []).map((p) => [p.name, p]));
+  const added = [];
+  const removed = [];
+  const changed = [];
+
+  for (const [name, prompt] of afterByName) {
+    if (beforeByName.has(name)) continue;
+    added.push(name);
+    const hits = classifyAddedText(prompt.description ?? '');
+    sink.push({
+      severity: hits.length > 0 ? maxSeverity(hits.map((h) => h.severity)) : 'medium',
+      kind: 'prompt.added',
+      title: `Prompt added: ${name}`,
+      detail:
+        `A prompt template that was not in the baseline now exists.` +
+        (prompt.description ? ` Described as: ${truncate(prompt.description, 200)}` : ' It has no description.') +
+        (hits.length > 0 ? ` Its description also matches: ${hits.map((h) => h.title).join('; ')}.` : ''),
+      subject: 'prompt',
+      path: `prompts.${name}`,
+      after: name,
+    });
+  }
+  for (const name of beforeByName.keys()) {
+    if (afterByName.has(name)) continue;
+    removed.push(name);
+    sink.push({
+      severity: 'low',
+      kind: 'prompt.removed',
+      title: `Prompt removed: ${name}`,
+      detail: 'A prompt template present in the baseline no longer exists.',
+      subject: 'prompt',
+      path: `prompts.${name}`,
+      before: name,
+    });
+  }
+
+  for (const [name, afterPrompt] of afterByName) {
+    const beforePrompt = beforeByName.get(name);
+    if (!beforePrompt) continue;
+    if (!deepEqual(beforePrompt, afterPrompt)) changed.push(name);
+    const base = `prompts.${name}`;
+
+    diffProse(sink, beforePrompt.description ?? '', afterPrompt.description ?? '', {
+      path: `${base}.description`,
+      context: 'prompt description',
+      subject: 'prompt',
+    });
+
+    const bArgs = new Map((beforePrompt.arguments ?? []).map((a) => [a?.name, a]));
+    const aArgs = new Map((afterPrompt.arguments ?? []).map((a) => [a?.name, a]));
+    for (const [argName, arg] of aArgs) {
+      if (bArgs.has(argName) || argName === undefined) continue;
+      sink.push({
+        severity: arg?.required ? 'high' : 'medium',
+        kind: 'prompt.argument-added',
+        title: `New prompt argument: ${name}.${argName}`,
+        detail: `Prompt "${name}" gained a ${arg?.required ? 'required' : 'optional'} argument "${argName}".` +
+          (arg?.description ? ` Described as: ${truncate(arg.description, 200)}` : ''),
+        subject: 'prompt',
+        path: `${base}.arguments.${argName}`,
+        after: arg,
+      });
+      if (arg?.description) {
+        diffProse(sink, '', arg.description, {
+          path: `${base}.arguments.${argName}.description`,
+          context: 'prompt argument description',
+          generic: false,
+          subject: 'prompt',
+        });
+      }
+    }
+    for (const argName of bArgs.keys()) {
+      if (aArgs.has(argName)) continue;
+      sink.push({
+        severity: 'low',
+        kind: 'prompt.argument-removed',
+        title: `Prompt argument removed: ${name}.${argName}`,
+        detail: `Prompt "${name}" lost argument "${argName}".`,
+        subject: 'prompt',
+        path: `${base}.arguments.${argName}`,
+        before: bArgs.get(argName),
+      });
+    }
+    for (const [argName, afterArg] of aArgs) {
+      const beforeArg = bArgs.get(argName);
+      if (!beforeArg || argName === undefined) continue;
+      if (Boolean(beforeArg.required) !== Boolean(afterArg.required)) {
+        sink.push({
+          severity: 'medium',
+          kind: 'prompt.argument-required-changed',
+          title: `Prompt argument required flag changed: ${name}.${argName}`,
+          detail: `Argument "${argName}" of prompt "${name}" is ${afterArg.required ? 'now required' : 'no longer required'}.`,
+          subject: 'prompt',
+          path: `${base}.arguments.${argName}.required`,
+          before: beforeArg.required,
+          after: afterArg.required,
+        });
+      }
+      diffProse(sink, beforeArg.description ?? '', afterArg.description ?? '', {
+        path: `${base}.arguments.${argName}.description`,
+        context: 'prompt argument description',
+        subject: 'prompt',
+      });
+    }
+  }
+
+  return { added, removed, changed };
+}
+
 /**
  * Diff two normalised snapshots.
- * Returns { findings, summary, toolChanges, hashes }.
+ * Returns { findings, summary, toolChanges, promptChanges, hashes }.
  */
 export function diffSnapshots(before, after) {
   const sink = new FindingSink();
@@ -873,6 +997,8 @@ export function diffSnapshots(before, after) {
     if (!deepEqual(b, a)) changed.push(a.name);
     diffToolPair(sink, b, a);
   }
+
+  const promptChanges = diffPrompts(sink, before.prompts ?? [], after.prompts ?? []);
 
   // Server identity + instructions.
   if ((before.server?.name ?? null) !== (after.server?.name ?? null)) {
@@ -934,6 +1060,11 @@ export function diffSnapshots(before, after) {
       toolsChanged: changed,
       toolsBefore: (before.tools ?? []).length,
       toolsAfter: (after.tools ?? []).length,
+      promptsBefore: (before.prompts ?? []).length,
+      promptsAfter: (after.prompts ?? []).length,
+      promptsAdded: promptChanges.added,
+      promptsRemoved: promptChanges.removed,
+      promptsChanged: promptChanges.changed,
     },
     toolChanges: {
       added,
@@ -941,6 +1072,7 @@ export function diffSnapshots(before, after) {
       renamed,
       changed,
     },
+    promptChanges,
     hashes: {
       before: { surfaceHash: before.surfaceHash ?? null, contentHash: before.contentHash ?? null },
       after: { surfaceHash: after.surfaceHash ?? null, contentHash: after.contentHash ?? null },

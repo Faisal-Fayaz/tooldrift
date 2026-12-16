@@ -1,6 +1,6 @@
 {
   "name": "tooldrift",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Semantic drift reports for MCP tool surfaces: snapshot two versions of a server's tools/list and see what changed — and why it matters.",
   "bin": {
@@ -11,15 +11,22 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "demo": "node bin/tooldrift.js check --baseline fixtures/snapshots/baseline.json --format markdown -- node fixtures/poisoned-server/server.mjs"
+    "demo": "node bin/tooldrift.js check --baseline fixtures/snapshots/baseline.json --format markdown -- node fixtures/poisoned-server/server.mjs",
+    "corpus:capture": "node scripts/corpus.mjs --capture",
+    "corpus:check": "node scripts/corpus.mjs --check"
   },
   "files": [
     "bin/",
     "src/",
     "fixtures/",
+    "action.yml",
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "keywords": [
     "mcp",
     "ai-agents",

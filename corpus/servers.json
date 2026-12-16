@@ -1,0 +1,30 @@
+{
+  "description": "Well-known MCP servers used as a drift corpus. Snapshots in snapshots/ are the reviewed baselines; scripts/corpus.mjs --check diffs live upstream against them weekly.",
+  "servers": [
+    {
+      "name": "everything",
+      "package": "@modelcontextprotocol/server-everything",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-everything"],
+      "note": "Official reference/test server: many tools, prompts, and resources."
+    },
+    {
+      "name": "filesystem",
+      "package": "@modelcontextprotocol/server-filesystem",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "note": "Official filesystem server, rooted at /tmp for the capture."
+    },
+    {
+      "name": "memory",
+      "package": "@modelcontextprotocol/server-memory",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-memory"],
+      "env": { "MEMORY_FILE_PATH": "/tmp/tooldrift-corpus-memory.jsonl" },
+      "note": "Official knowledge-graph memory server."
+    },
+    {
+      "name": "sequential-thinking",
+      "package": "@modelcontextprotocol/server-sequential-thinking",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-sequential-thinking"],
+      "note": "Official sequential-thinking server."
+    }
+  ]
+}

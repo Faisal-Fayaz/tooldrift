@@ -116,36 +116,58 @@ class McpStdioClient {
 }
 
 /**
+ * Drive any MCP transport (stdio, streamable HTTP, SSE) through
+ * initialize → notifications/initialized → tools/list + prompts/list
+ * (both cursor-paginated) and normalise into a snapshot.
+ * `request(method, params)` and `notify(method, params)` are transport hooks.
+ * Prompt listing is best-effort: servers without prompts/list support simply
+ * contribute none (recorded as an empty list, never an error).
+ */
+export async function collectSnapshot(request, notify, meta = {}) {
+  const init = await request('initialize', {
+    protocolVersion: PROTOCOL_VERSION,
+    capabilities: {},
+    clientInfo: { name: 'tooldrift', version: '0.2.0' },
+  });
+  notify('notifications/initialized');
+
+  async function listAll(method, resultKey) {
+    const items = [];
+    let cursor;
+    for (let page = 0; page < 100; page++) {
+      const params = cursor ? { cursor } : {};
+      const result = await request(method, params);
+      if (Array.isArray(result[resultKey])) items.push(...result[resultKey]);
+      cursor = result.nextCursor;
+      if (!cursor) break;
+    }
+    return items;
+  }
+
+  const tools = await listAll('tools/list', 'tools');
+  let prompts = [];
+  try {
+    prompts = await listAll('prompts/list', 'prompts');
+  } catch {
+    prompts = []; // method not supported by this server
+  }
+
+  return normalizeSnapshot(
+    { server: init.serverInfo ?? {}, instructions: init.instructions ?? null, tools, prompts },
+    { capturedAt: new Date().toISOString(), ...meta },
+  );
+}
+
+/**
  * Capture a snapshot from a local stdio MCP server.
  * command: binary / script; args: its arguments.
  */
 export async function captureSnapshot(command, args = [], options = {}) {
   const client = new McpStdioClient(command, args, options);
   try {
-    const init = await client.request('initialize', {
-      protocolVersion: PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: 'tooldrift', version: '0.1.0' },
+    return await collectSnapshot((m, p) => client.request(m, p), (m, p) => client.notify(m, p), {
+      command: [command, ...args].join(' '),
     });
-    client.notify('notifications/initialized');
-
-    const tools = [];
-    let cursor;
-    for (let page = 0; page < 100; page++) {
-      const params = cursor ? { cursor } : {};
-      const result = await client.request('tools/list', params);
-      if (Array.isArray(result.tools)) tools.push(...result.tools);
-      cursor = result.nextCursor;
-      if (!cursor) break;
-    }
-
-    return normalizeSnapshot(
-      { server: init.serverInfo ?? {}, instructions: init.instructions ?? null, tools },
-      {
-        capturedAt: new Date().toISOString(),
-        command: [command, ...args].join(' '),
-      },
-    );
   } finally {
     await client.close();
   }
