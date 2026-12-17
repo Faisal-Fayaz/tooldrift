@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { SEVERITY_RANK } from '../src/classify.js';
 import { diffSnapshots } from '../src/diff.js';
 import { captureSnapshot } from '../src/mcp-client.js';
-import { loadSnapshotFile, saveSnapshot } from '../src/snapshot.js';
+import { loadSnapshotFile, normalizeSnapshot, saveSnapshot } from '../src/snapshot.js';
 import { renderText } from '../src/report.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,9 +44,36 @@ async function loadManifest() {
   return raw.servers;
 }
 
+/**
+ * Some servers embed the absolute workspace path in model-facing text
+ * (mcp-server-git's instructions name the confined repository verbatim).
+ * That path differs between a laptop and CI by construction, so corpus
+ * captures normalise "<…>/tooldrift" paths to a placeholder on BOTH the
+ * baseline and the live capture before diffing/hashing.
+ */
+function normalizeWorkspacePaths(value) {
+  if (typeof value === 'string') {
+    return value
+      .replaceAll(process.cwd(), '<workspace>')
+      .replace(/\/(?:home|Users)\/[^\s"']*?\/tooldrift\b/g, '<workspace>');
+  }
+  if (Array.isArray(value)) return value.map(normalizeWorkspacePaths);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = normalizeWorkspacePaths(v);
+    return out;
+  }
+  return value;
+}
+
+function normalizedSnapshot(snapshot) {
+  return normalizeSnapshot(normalizeWorkspacePaths(snapshot));
+}
+
 async function capture(entry, timeout) {
   const [command, ...args] = entry.command;
-  return captureSnapshot(command, args, { timeoutMs: timeout, env: entry.env ?? {} });
+  const snapshot = await captureSnapshot(command, args, { timeoutMs: timeout, env: entry.env ?? {} });
+  return normalizedSnapshot(snapshot);
 }
 
 async function main() {
@@ -81,7 +108,7 @@ async function main() {
     const baselinePath = join(snapshotsDir, `${entry.name}.json`);
     let baseline;
     try {
-      baseline = await loadSnapshotFile(baselinePath);
+      baseline = normalizedSnapshot(await loadSnapshotFile(baselinePath));
     } catch (err) {
       failures++;
       reports.push(`# corpus: ${entry.name}\n\nBASELINE ERROR: ${err.message}\n`);

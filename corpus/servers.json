@@ -57,7 +57,10 @@
         "--refresh",
         "mcp-server-time==2026.12.5"
       ],
-      "note": "Official Python time server (PyPI), via uvx. Pinned to the baseline version for reproducible captures; bump deliberately."
+      "note": "Official Python time server (PyPI), via uvx. Pinned version; TZ=UTC because the server embeds the host timezone in tool defaults.",
+      "env": {
+        "TZ": "UTC"
+      }
     },
     {
       "name": "fetch",

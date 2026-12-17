@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:30:28.356Z",
-  "command": "uvx mcp-server-time",
+  "capturedAt": "2026-12-17T06:12:17.398Z",
+  "command": "uvx --refresh mcp-server-time==2026.12.5",
   "server": {
     "name": "mcp-time",
     "version": "2026.12.5"
@@ -20,14 +20,14 @@
       "inputSchema": {
         "properties": {
           "source_timezone": {
-            "default": "Asia/Kolkata",
-            "description": "Source IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Optional: defaults to the server's local timezone, 'Asia/Kolkata', when omitted.",
+            "default": "UTC",
+            "description": "Source IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Optional: defaults to the server's local timezone, 'UTC', when omitted.",
             "title": "Source Timezone",
             "type": "string"
           },
           "target_timezone": {
-            "default": "Asia/Kolkata",
-            "description": "Target IANA timezone name (e.g., 'Asia/Tokyo', 'America/San_Francisco'). Optional: defaults to the server's local timezone, 'Asia/Kolkata', when omitted.",
+            "default": "UTC",
+            "description": "Target IANA timezone name (e.g., 'Asia/Tokyo', 'America/San_Francisco'). Optional: defaults to the server's local timezone, 'UTC', when omitted.",
             "title": "Target Timezone",
             "type": "string"
           },
@@ -146,8 +146,8 @@
       "inputSchema": {
         "properties": {
           "timezone": {
-            "default": "Asia/Kolkata",
-            "description": "IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Optional: defaults to the server's local timezone, 'Asia/Kolkata', when omitted.",
+            "default": "UTC",
+            "description": "IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Optional: defaults to the server's local timezone, 'UTC', when omitted.",
             "title": "Timezone",
             "type": "string"
           }
@@ -224,8 +224,8 @@
             "type": "integer"
           },
           "timezone": {
-            "default": "Asia/Kolkata",
-            "description": "IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Optional: defaults to the server's local timezone, 'Asia/Kolkata', when omitted.",
+            "default": "UTC",
+            "description": "IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Optional: defaults to the server's local timezone, 'UTC', when omitted.",
             "title": "Timezone",
             "type": "string"
           }
@@ -267,6 +267,6 @@
   "prompts": [],
   "resources": [],
   "approval": null,
-  "surfaceHash": "032884fd56c2f8f6c8b27b9f78701a692a79ccb9e027af757de49c2d11bf84cd",
-  "contentHash": "0340cc1d7eb6029700c5acb2541e47ce3f77c272fdd586273202591538d84943"
+  "surfaceHash": "1a5b0523bc9e9b284933ad71b882f6b627694e9ee7c5f659036db63f4ea87a2d",
+  "contentHash": "94d0ba697d4bfdc735438571d5cda42ffc0de196d034717641071817f06e7ce4"
 }

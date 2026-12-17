@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:30:30.386Z",
-  "command": "uvx mcp-server-git --repository .",
+  "capturedAt": "2026-12-17T06:12:20.695Z",
+  "command": "uvx --refresh mcp-server-git==2026.12.11 --repository .",
   "server": {
     "name": "mcp-git",
     "version": "2026.12.11"
   },
-  "instructions": "This server is confined to the Git repository at /home/faisal/projects/tooldrift. Pass exactly that path as repo_path to every tool and prompt: a path outside that repository is refused.",
+  "instructions": "This server is confined to the Git repository at <workspace>. Pass exactly that path as repo_path to every tool and prompt: a path outside that repository is refused.",
   "tools": [
     {
       "annotations": {
@@ -531,5 +531,5 @@
   "resources": [],
   "approval": null,
   "surfaceHash": "9e6ae5d1175918ac876e9dcb932a86ec47860da0722147cab3d9ea530e4cc846",
-  "contentHash": "a083a57aba019614f056e0ca8b46dbdfdc71b25fad5035be45d69bfe46c3eefe"
+  "contentHash": "56acff64dc901e4c90d6a7c80b23d31c137334b1be1b08676bd811fe055ebdf6"
 }

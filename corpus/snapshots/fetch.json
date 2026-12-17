@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:30:29.814Z",
-  "command": "uvx mcp-server-fetch",
+  "capturedAt": "2026-12-17T06:12:19.041Z",
+  "command": "uvx --refresh mcp-server-fetch==2026.12.11",
   "server": {
     "name": "mcp-fetch",
     "version": "2026.12.11"

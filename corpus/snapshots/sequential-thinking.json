@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:30:26.500Z",
-  "command": "npx -y @modelcontextprotocol/server-sequential-thinking",
+  "capturedAt": "2026-12-17T06:12:15.916Z",
+  "command": "npx --prefer-online -y @modelcontextprotocol/server-sequential-thinking@2.2.1",
   "server": {
     "name": "sequential-thinking-server",
     "version": "2.2.1"

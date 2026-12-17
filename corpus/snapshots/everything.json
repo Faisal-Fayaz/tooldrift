@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "tool": "tooldrift",
-  "capturedAt": "2026-12-16T13:30:23.697Z",
-  "command": "npx -y @modelcontextprotocol/server-everything",
+  "capturedAt": "2026-12-17T06:12:09.536Z",
+  "command": "npx --prefer-online -y @modelcontextprotocol/server-everything@2.4.1",
   "server": {
     "name": "mcp-servers/everything",
     "version": "2.4.1"
