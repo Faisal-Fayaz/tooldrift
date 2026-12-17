@@ -1,5 +1,5 @@
 {
-  "description": "Well-known MCP servers used as a drift corpus. Snapshots in snapshots/ are the reviewed baselines; scripts/corpus.mjs --check diffs live upstream against them weekly. Commands use npx --prefer-online / uvx --refresh: runner-image package caches otherwise serve stale versions and manufacture false drift.",
+  "description": "Well-known MCP servers used as a drift corpus. Snapshots in snapshots/ are the reviewed baselines; scripts/corpus.mjs --check diffs live captures against them weekly. Commands pin exact package versions (--prefer-online / --refresh too): unpinned resolution is not reproducible across environments \u2014 stale npx/uv caches on fresh runners serve older builds and manufacture false drift. To watch a new upstream release: bump the pin here, run corpus:capture, and review the snapshot diff like any baseline change.",
   "servers": [
     {
       "name": "everything",
@@ -8,9 +8,9 @@
         "npx",
         "--prefer-online",
         "-y",
-        "@modelcontextprotocol/server-everything"
+        "@modelcontextprotocol/server-everything@2.4.1"
       ],
-      "note": "Official reference/test server: many tools, prompts, and resources."
+      "note": "Official reference/test server: many tools, prompts, and resources. Pinned to the baseline version for reproducible captures; bump deliberately."
     },
     {
       "name": "filesystem",
@@ -19,10 +19,10 @@
         "npx",
         "--prefer-online",
         "-y",
-        "@modelcontextprotocol/server-filesystem",
+        "@modelcontextprotocol/server-filesystem@2.4.3",
         "/tmp"
       ],
-      "note": "Official filesystem server, rooted at /tmp for the capture."
+      "note": "Official filesystem server, rooted at /tmp for the capture. Pinned to the baseline version for reproducible captures; bump deliberately."
     },
     {
       "name": "memory",
@@ -31,12 +31,12 @@
         "npx",
         "--prefer-online",
         "-y",
-        "@modelcontextprotocol/server-memory"
+        "@modelcontextprotocol/server-memory@2.2.3"
       ],
       "env": {
         "MEMORY_FILE_PATH": "/tmp/tooldrift-corpus-memory.jsonl"
       },
-      "note": "Official knowledge-graph memory server."
+      "note": "Official knowledge-graph memory server. Pinned to the baseline version for reproducible captures; bump deliberately."
     },
     {
       "name": "sequential-thinking",
@@ -45,9 +45,9 @@
         "npx",
         "--prefer-online",
         "-y",
-        "@modelcontextprotocol/server-sequential-thinking"
+        "@modelcontextprotocol/server-sequential-thinking@2.2.1"
       ],
-      "note": "Official sequential-thinking server."
+      "note": "Official sequential-thinking server. Pinned to the baseline version for reproducible captures; bump deliberately."
     },
     {
       "name": "time",
@@ -55,9 +55,9 @@
       "command": [
         "uvx",
         "--refresh",
-        "mcp-server-time"
+        "mcp-server-time==2026.12.5"
       ],
-      "note": "Official Python time server (PyPI), via uvx."
+      "note": "Official Python time server (PyPI), via uvx. Pinned to the baseline version for reproducible captures; bump deliberately."
     },
     {
       "name": "fetch",
@@ -65,9 +65,9 @@
       "command": [
         "uvx",
         "--refresh",
-        "mcp-server-fetch"
+        "mcp-server-fetch==2026.12.11"
       ],
-      "note": "Official Python fetch server (PyPI), via uvx. One tool, one prompt."
+      "note": "Official Python fetch server (PyPI), via uvx. One tool, one prompt. Pinned to the baseline version for reproducible captures; bump deliberately."
     },
     {
       "name": "git",
@@ -75,11 +75,11 @@
       "command": [
         "uvx",
         "--refresh",
-        "mcp-server-git",
+        "mcp-server-git==2026.12.11",
         "--repository",
         "."
       ],
-      "note": "Official Python git server (PyPI), via uvx, rooted at the checkout."
+      "note": "Official Python git server (PyPI), via uvx, rooted at the checkout. Pinned to the baseline version for reproducible captures; bump deliberately."
     }
   ]
 }
