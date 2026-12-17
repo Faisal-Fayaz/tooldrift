@@ -35,6 +35,12 @@ import {
   verifySnapshotSignature,
 } from './signing.js';
 import { loadSnapshotFile, normalizeSnapshot, saveSnapshot } from './snapshot.js';
+import {
+  appendTransparencyEntry,
+  DEFAULT_LOG_PATH,
+  readLogEntries,
+  verifyChain,
+} from './transparency.js';
 
 const FORMATS = ['text', 'json', 'markdown', 'sarif'];
 const FAIL_ON_VALUES = ['critical', 'high', 'medium', 'low', 'info', 'any', 'never'];
@@ -68,6 +74,8 @@ Usage:
       Show the drift journal: every recorded check, oldest first.
   tooldrift keygen [--out-dir <dir>] / sign / verify
       Ed25519-sign baselines; verify them in CI with --require-signature.
+  tooldrift verify-log [--log <path>]
+      Verify a transparency/journal hash chain (tamper evidence).
   tooldrift doctor
       Diagnose Node, discovered configs, baselines, journal, and keys.
   tooldrift completions <bash|zsh|fish>
@@ -269,6 +277,16 @@ Usage:
 
 Exit 0 = valid, 1 = invalid, 2 = error. diff/check accept the same
 --public-key plus --require-signature to enforce signing in CI.
+Add --log <path> to also verify a transparency/journal hash chain.
+`,
+  'verify-log': `tooldrift verify-log — verify a transparency/journal hash chain
+
+Usage:
+  tooldrift verify-log [--log <path>]
+
+Replays the prevHash chain over a transparency log (or a journal written
+by current versions) and reports any rewritten, deleted, or reordered
+entries. Exit 0 = chain intact, 1 = broken, 2 = unreadable.
 `,
   doctor: `tooldrift doctor — diagnose configs, baselines, journal, and keys
 
@@ -360,6 +378,16 @@ async function captureFromSource({ serverCmd, url, headers, transport, timeoutMs
 async function withSuppressions(diff, configPath) {
   const config = await loadConfigForDiff(configPath);
   return { diff: applySuppressions(diff, config), config };
+}
+
+async function appendTransparencySafe(logPath, data) {
+  if (!logPath) return null;
+  try {
+    return await appendTransparencyEntry(logPath, data);
+  } catch (err) {
+    console.error(`tooldrift: warning: could not append to transparency log ${logPath}: ${err.message}`);
+    return null;
+  }
 }
 
 async function assertBaselineSignature(baselinePath, snapshot, { publicKeyPath, requireSignature }) {
@@ -649,6 +677,7 @@ async function acceptCommand(args) {
   let transport = 'auto';
   let timeoutMs = 20_000;
   let signKeyPath = null;
+  let logPath = null;
   const env = {};
   const headers = {};
   const serverCmd = [];
@@ -676,6 +705,14 @@ async function acceptCommand(args) {
       i++;
     } else if (arg === '--note') {
       note = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--log') {
+      opts.logPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--no-log') {
+      opts.noLog = true;
+    } else if (arg === '--log') {
+      logPath = takeValue(args, i, arg);
       i++;
     } else if (arg === '--sign-key') {
       signKeyPath = takeValue(args, i, arg);
@@ -732,10 +769,23 @@ async function acceptCommand(args) {
 
   const destination = out ?? baseline;
   await saveSnapshot(accepted, destination);
+  let acceptedSig = null;
   if (signKeyPath) {
     const privatePem = await readPrivateKey(signKeyPath);
-    await saveSignatureFile(`${destination}.sig`, signSnapshot(accepted, privatePem));
+    acceptedSig = signSnapshot(accepted, privatePem);
+    await saveSignatureFile(`${destination}.sig`, acceptedSig);
     console.error(`tooldrift: signed new baseline -> ${destination}.sig`);
+  }
+  if (signKeyPath || logPath) {
+    const { dirname: pathDirname } = await import('node:path');
+    await appendTransparencySafe(logPath ?? join(pathDirname(destination), 'transparency.jsonl'), {
+      kind: 'accept',
+      subject: destination,
+      surfaceHash: accepted.surfaceHash,
+      contentHash: accepted.contentHash,
+      fingerprint: acceptedSig?.fingerprint ?? null,
+      note: note ?? undefined,
+    });
   }
   console.error(
     `tooldrift: baseline updated -> ${destination} (approved surface ${accepted.surfaceHash.slice(0, 12)}` +
@@ -930,6 +980,8 @@ function parseBatchFlags(args, helpText) {
     publicKeyPath: null,
     requireSignature: false,
     signKeyPath: null,
+    logPath: null,
+    noLog: false,
     timeoutMs: 20_000,
     env: {},
   };
@@ -1084,7 +1136,15 @@ async function executeCheckConfig(opts) {
       await saveSnapshot(current, baselinePath);
       if (opts.signKeyPath) {
         const privatePem = await readPrivateKey(opts.signKeyPath);
-        await saveSignatureFile(`${baselinePath}.sig`, signSnapshot(current, privatePem));
+        const sigObj = signSnapshot(current, privatePem);
+        await saveSignatureFile(`${baselinePath}.sig`, sigObj);
+        await appendTransparencySafe(opts.noLog ? null : (opts.logPath ?? join(opts.baselinesDir, 'transparency.jsonl')), {
+          kind: 'sign',
+          subject: baselinePath,
+          surfaceHash: sigObj.surfaceHash,
+          contentHash: sigObj.contentHash,
+          fingerprint: sigObj.fingerprint,
+        });
       }
       results.push({ name: entry.name, status: 'new', baseline: baselinePath, current });
       journalEntries.push(
@@ -1220,7 +1280,15 @@ async function snapshotConfigCommand(args) {
       await saveSnapshot(current, baselinePath);
       if (opts.signKeyPath) {
         const privatePem = await readPrivateKey(opts.signKeyPath);
-        await saveSignatureFile(`${baselinePath}.sig`, signSnapshot(current, privatePem));
+        const sigObj = signSnapshot(current, privatePem);
+        await saveSignatureFile(`${baselinePath}.sig`, sigObj);
+        await appendTransparencySafe(opts.noLog ? null : (opts.logPath ?? join(opts.baselinesDir, 'transparency.jsonl')), {
+          kind: 'sign',
+          subject: baselinePath,
+          surfaceHash: sigObj.surfaceHash,
+          contentHash: sigObj.contentHash,
+          fingerprint: sigObj.fingerprint,
+        });
       }
       results.push({ name: entry.name, status: 'snapshot', baseline: baselinePath, current });
       journalEntries.push(
@@ -1451,6 +1519,8 @@ async function signCommand(args) {
   let baseline = null;
   let keyPath = null;
   let out = null;
+  let logPath = null;
+  let noLog = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--help' || arg === '-h') {
@@ -1462,6 +1532,11 @@ async function signCommand(args) {
     } else if (arg === '--key') {
       keyPath = takeValue(args, i, arg);
       i++;
+    } else if (arg === '--log') {
+      logPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg === '--no-log') {
+      noLog = true;
     } else if (arg === '--out') {
       out = takeValue(args, i, arg);
       i++;
@@ -1478,6 +1553,16 @@ async function signCommand(args) {
   const sigObj = signSnapshot(snapshot, privatePem);
   const dest = out ?? `${baseline}.sig`;
   await saveSignatureFile(dest, sigObj);
+  if (!noLog) {
+    const { dirname: pathDirname } = await import('node:path');
+    await appendTransparencySafe(logPath ?? join(pathDirname(baseline), 'transparency.jsonl'), {
+      kind: 'sign',
+      subject: baseline,
+      surfaceHash: sigObj.surfaceHash,
+      contentHash: sigObj.contentHash,
+      fingerprint: sigObj.fingerprint,
+    });
+  }
   console.error(`tooldrift: signed ${baseline} -> ${dest} (fingerprint ${String(sigObj.fingerprint).slice(0, 16)}…)`);
   return 0;
 }
@@ -1486,6 +1571,7 @@ async function verifyCommand(args) {
   let baseline = null;
   let publicKeyPath = null;
   let sigPath = null;
+  let logPath = null;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--help' || arg === '-h') {
@@ -1500,13 +1586,31 @@ async function verifyCommand(args) {
     } else if (arg === '--sig') {
       sigPath = takeValue(args, i, arg);
       i++;
+    } else if (arg === '--log') {
+      logPath = takeValue(args, i, arg);
+      i++;
     } else if (arg.startsWith('--')) {
       throw new Error(`unknown flag ${arg}`);
     } else if (!baseline) {
       baseline = arg;
     }
   }
-  if (!baseline) throw new Error('verify requires --baseline <snapshot.json>');
+
+  let exit = 0;
+
+  if (logPath) {
+    const entries = await readLogEntries(logPath);
+    const chain = verifyChain(entries);
+    if (chain.ok) {
+      process.stdout.write(`tooldrift: transparency log valid: ${chain.checked} entr${chain.checked === 1 ? 'y' : 'ies'} (${logPath})\n`);
+    } else {
+      exit = 1;
+      for (const f of chain.failures) console.error(`tooldrift: log entry ${f.index + 1}: ${f.reason}`);
+    }
+    if (!baseline && !publicKeyPath) return exit;
+  }
+
+  if (!baseline) throw new Error('verify requires --baseline <snapshot.json> (or --log <transparency.jsonl>)');
   if (!publicKeyPath) throw new Error('verify requires --public-key <public-key.pem>');
   const snapshot = await loadSnapshotFile(baseline);
   const sigObj = await loadSignatureFile(sigPath ?? `${baseline}.sig`);
@@ -1517,6 +1621,33 @@ async function verifyCommand(args) {
     return 1;
   }
   process.stdout.write(`tooldrift: signature valid for ${baseline} (fingerprint ${String(sigObj.fingerprint).slice(0, 16)}…)\n`);
+  return exit;
+}
+
+async function verifyLogCommand(args) {
+  let logPath = DEFAULT_LOG_PATH;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      process.stdout.write(COMMAND_HELP['verify-log']);
+      return 0;
+    } else if (arg === '--log') {
+      logPath = takeValue(args, i, arg);
+      i++;
+    } else if (arg.startsWith('--')) {
+      throw new Error(`unknown flag ${arg}`);
+    } else {
+      logPath = arg;
+    }
+  }
+  const entries = await readLogEntries(logPath);
+  const chain = verifyChain(entries);
+  if (!chain.ok) {
+    for (const f of chain.failures) console.error(`tooldrift: log entry ${f.index + 1}: ${f.reason}`);
+    console.error(`tooldrift: transparency log INVALID: ${chain.failures.length} failure(s) in ${logPath}`);
+    return 1;
+  }
+  process.stdout.write(`tooldrift: transparency log valid: ${chain.checked} entr${chain.checked === 1 ? 'y' : 'ies'} (${logPath})\n`);
   return 0;
 }
 
@@ -1661,6 +1792,8 @@ export async function main(argv) {
         return await keygenCommand(rest);
       case 'sign':
         return await signCommand(rest);
+      case 'verify-log':
+        return await verifyLogCommand(rest);
       case 'doctor':
         return await doctorCommand(rest);
       case 'completions':

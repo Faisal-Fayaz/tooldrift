@@ -112,6 +112,7 @@ tooldrift policy --baseline baseline.json --current nightly.json --out .firewall
 | `history` | Show the drift journal (every recorded check, oldest first) |
 | `watch` | Poll configured servers; alert (desktop/webhook) when one drifts unsafe |
 | `keygen` / `sign` / `verify` | Ed25519 signing for baselines (`--require-signature` enforces in CI) |
+| `verify-log` | Verify a transparency/journal hash chain (tamper evidence) |
 | `doctor` | Diagnose Node, discovered configs, baselines, journal, signing keys |
 | `completions` | Print bash/zsh/fish completion scripts |
 
@@ -234,6 +235,22 @@ tooldrift check --baseline .tooldrift/ci.json --public-key .tooldrift/keys/toold
 `accept --sign-key`, `snapshot-config --sign-key`, and
 `check-config --sign-key` sign as they write. Signatures are Ed25519 over the
 canonical snapshot; tampering invalidates them.
+
+## Transparency log
+
+Every signing/approval appends a **hash-chained** entry (baseline hashes,
+signer fingerprint, previous-entry hash) to a transparency log —
+`<baseline-dir>/transparency.jsonl` by default, `--log` to override,
+`--no-log` to skip. Journal entries are chain-linked the same way.
+Rewriting, deleting, or reordering history breaks the chain:
+
+```bash
+tooldrift verify-log --log .tooldrift/transparency.jsonl
+tooldrift verify --baseline b.json --public-key k.pub --log .tooldrift/transparency.jsonl
+```
+
+One signature proves one approval; the chain proves the *history* of
+approvals is the history that was recorded.
 
 ## Dashboard
 
@@ -430,7 +447,8 @@ long-lived token). One-time setup lives in [docs/publishing.md](docs/publishing.
 
 ## Roadmap
 
-- Baseline transparency log (append-only signed history of approvals)
+- Nothing on the roadmap: the surface is complete. Future work is driven by
+  user reports — see the issue templates.
 
 ## License
 

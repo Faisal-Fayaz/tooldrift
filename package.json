@@ -1,6 +1,6 @@
 {
   "name": "tooldrift",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "description": "Semantic drift reports for MCP tool surfaces: snapshot two versions of a server's tools/list and see what changed — and why it matters.",
   "bin": {

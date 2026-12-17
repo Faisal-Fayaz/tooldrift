@@ -4,6 +4,14 @@ All notable changes to tooldrift are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] — 2026-12-17
+
+### Added
+- **Transparency log**: hash-chained append-only record of signings/approvals
+  (`sign`, `accept --sign-key`, batch `--sign-key` append automatically);
+  `verify-log` command and `verify --log` detect rewritten, deleted, or
+  reordered history. Journal entries are chain-linked on append too.
+
 ## [0.5.0] — 2026-12-16
 
 ### Added

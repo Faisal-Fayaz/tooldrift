@@ -49,7 +49,7 @@ test('doctor: healthy setup exits 0; corrupt baseline exits 1 with FAIL', () => 
 test('--help lists watch, keygen, sign, verify, doctor, completions', () => {
   const res = run(['--help']);
   assert.equal(res.status, 0);
-  for (const cmd of ['watch', 'keygen', 'sign', 'verify', 'doctor', 'completions']) {
+  for (const cmd of ['watch', 'keygen', 'sign', 'verify', 'verify-log', 'doctor', 'completions']) {
     assert.match(res.stdout, new RegExp(cmd));
   }
 });

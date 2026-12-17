@@ -7,6 +7,7 @@
 
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { computeChainedEntries, GENESIS_HASH } from './transparency.js';
 
 export const DEFAULT_JOURNAL_PATH = '.tooldrift/journal.jsonl';
 
@@ -38,9 +39,21 @@ export function makeJournalEntry({ command, server, before, after, verdict, find
 export async function appendJournal(path, entries) {
   const list = Array.isArray(entries) ? entries : [entries];
   if (list.length === 0) return;
+  // Chain-link new entries to the existing tail (see transparency.js), so
+  // the journal itself is tamper-evident via `verify-log --log <journal>`.
+  let prev = GENESIS_HASH;
+  try {
+    const existing = await readJournal(path);
+    const last = existing.at(-1);
+    if (last && typeof last.hash === 'string') prev = last.hash;
+  } catch {
+    prev = GENESIS_HASH;
+  }
+  const chained = computeChainedEntries(list, prev);
   await mkdir(dirname(path) || '.', { recursive: true });
-  const text = list.map((e) => JSON.stringify(e)).join('\n') + '\n';
+  const text = chained.map((e) => JSON.stringify(e)).join('\n') + '\n';
   await appendFile(path, text, 'utf8');
+  return chained;
 }
 
 export async function readJournal(path) {
