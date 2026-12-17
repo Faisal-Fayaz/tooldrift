@@ -30,8 +30,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: astral-sh/setup-uv@v3
       - name: check corpus against live upstreams
         run: node scripts/corpus.mjs --check --out corpus-report.md || true
+      - name: upload corpus report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-report
+          path: corpus-report.md
+          if-no-files-found: warn
       - name: generate dashboard
         run: node scripts/dashboard.mjs --out site --corpus-report corpus-report.md
       - uses: actions/configure-pages@v5
