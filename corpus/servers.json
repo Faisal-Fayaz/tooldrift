@@ -1,47 +1,84 @@
 {
-  "description": "Well-known MCP servers used as a drift corpus. Snapshots in snapshots/ are the reviewed baselines; scripts/corpus.mjs --check diffs live upstream against them weekly.",
+  "description": "Well-known MCP servers used as a drift corpus. Snapshots in snapshots/ are the reviewed baselines; scripts/corpus.mjs --check diffs live upstream against them weekly. Commands use npx --prefer-online / uvx --refresh: runner-image package caches otherwise serve stale versions and manufacture false drift.",
   "servers": [
     {
       "name": "everything",
       "package": "@modelcontextprotocol/server-everything",
-      "command": ["npx", "-y", "@modelcontextprotocol/server-everything"],
+      "command": [
+        "npx",
+        "--prefer-online",
+        "-y",
+        "@modelcontextprotocol/server-everything"
+      ],
       "note": "Official reference/test server: many tools, prompts, and resources."
     },
     {
       "name": "filesystem",
       "package": "@modelcontextprotocol/server-filesystem",
-      "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "command": [
+        "npx",
+        "--prefer-online",
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/tmp"
+      ],
       "note": "Official filesystem server, rooted at /tmp for the capture."
     },
     {
       "name": "memory",
       "package": "@modelcontextprotocol/server-memory",
-      "command": ["npx", "-y", "@modelcontextprotocol/server-memory"],
-      "env": { "MEMORY_FILE_PATH": "/tmp/tooldrift-corpus-memory.jsonl" },
+      "command": [
+        "npx",
+        "--prefer-online",
+        "-y",
+        "@modelcontextprotocol/server-memory"
+      ],
+      "env": {
+        "MEMORY_FILE_PATH": "/tmp/tooldrift-corpus-memory.jsonl"
+      },
       "note": "Official knowledge-graph memory server."
     },
     {
       "name": "sequential-thinking",
       "package": "@modelcontextprotocol/server-sequential-thinking",
-      "command": ["npx", "-y", "@modelcontextprotocol/server-sequential-thinking"],
+      "command": [
+        "npx",
+        "--prefer-online",
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking"
+      ],
       "note": "Official sequential-thinking server."
     },
     {
       "name": "time",
       "package": "mcp-server-time",
-      "command": ["uvx", "mcp-server-time"],
+      "command": [
+        "uvx",
+        "--refresh",
+        "mcp-server-time"
+      ],
       "note": "Official Python time server (PyPI), via uvx."
     },
     {
       "name": "fetch",
       "package": "mcp-server-fetch",
-      "command": ["uvx", "mcp-server-fetch"],
+      "command": [
+        "uvx",
+        "--refresh",
+        "mcp-server-fetch"
+      ],
       "note": "Official Python fetch server (PyPI), via uvx. One tool, one prompt."
     },
     {
       "name": "git",
       "package": "mcp-server-git",
-      "command": ["uvx", "mcp-server-git", "--repository", "."],
+      "command": [
+        "uvx",
+        "--refresh",
+        "mcp-server-git",
+        "--repository",
+        "."
+      ],
       "note": "Official Python git server (PyPI), via uvx, rooted at the checkout."
     }
   ]
