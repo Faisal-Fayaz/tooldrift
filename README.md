@@ -450,6 +450,12 @@ long-lived token). One-time setup lives in [docs/publishing.md](docs/publishing.
 - Nothing on the roadmap: the surface is complete. Future work is driven by
   user reports — see the issue templates.
 
+## Related MCP security tools
+
+- [`canary`](https://github.com/Faisal-Fayaz/canary) — static & probe risk scanner before your agent trusts an MCP server.
+- [`toolwall`](https://github.com/Faisal-Fayaz/toolwall) — argument-level policy firewall for agent tool calls.
+- [`blackbox`](https://github.com/Faisal-Fayaz/blackbox) — flight recorder, fork-and-resume replay harness, and taint lineage auditor (exports `tooldrift` `schemaVersion: 1` snapshots directly via `blackbox export-tooldrift`).
+
 ## License
 
 MIT
